@@ -39,6 +39,35 @@ The connection settings are in `.env` (`DB_*`). TiDB Cloud needs TLS, so `MYSQL_
 docker compose run --rm app php artisan migrate   # create the users and shops tables
 ```
 
+## Deploy to Render
+
+1. In Render, go to **New → Web Service** and connect this repo. Choose **Docker** as the language and **Singapore** as the region (the TiDB cluster is in `ap-southeast-1`).
+2. Under **Environment Variables**, click **Add from .env**, paste the block below and fill in the empty values. Make the `APP_KEY` with `docker compose run --rm app php artisan key:generate --show`.
+
+   ```
+   APP_NAME="Food Nearby"
+   APP_ENV=production
+   APP_DEBUG=false
+   APP_KEY=
+   APP_URL=https://YOUR-SERVICE.onrender.com
+   DB_CONNECTION=mysql
+   DB_HOST=gateway01.ap-southeast-1.prod.aws.tidbcloud.com
+   DB_PORT=4000
+   DB_DATABASE=test
+   DB_USERNAME=
+   DB_PASSWORD=
+   MYSQL_ATTR_SSL_CA=/etc/ssl/cert.pem
+   SESSION_DRIVER=cookie
+   SESSION_SECURE_COOKIE=true
+   CACHE_STORE=file
+   QUEUE_CONNECTION=sync
+   LOG_CHANNEL=stderr
+   ```
+
+3. Optionally, set **Health Check Path** to `/up`.
+
+Each time the container starts, `docker/start.sh` caches the config, runs any new migrations and starts Apache on Render's `$PORT`. Logins are kept in an encrypted browser cookie (`SESSION_DRIVER=cookie`), so restarts and redeploys don't log people out.
+
 ## Tests
 
 The tests run on an in-memory SQLite database, so they don't touch TiDB.
