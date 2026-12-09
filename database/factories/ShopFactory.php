@@ -23,6 +23,8 @@ class ShopFactory extends Factory
             'name' => fake()->company().' Kopitiam',
             'description' => fake()->sentence(),
             'address' => fake()->streetAddress().', Kuala Lumpur',
+            'state' => 'Kuala Lumpur',
+            'area' => fake()->randomElement(['Bukit Bintang', 'Cheras', 'Kepong', 'Bangsar']),
             'latitude' => fake()->randomFloat(7, 3.05, 3.25),
             'longitude' => fake()->randomFloat(7, 101.6, 101.8),
         ];

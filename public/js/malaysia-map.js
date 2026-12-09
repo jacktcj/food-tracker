@@ -2,11 +2,12 @@
  * Maps for Food Nearby, built on Leaflet + OpenStreetMap.
  *
  *   MalaysiaMap.overview(el, shops, options)  every shop pinned on a map of Malaysia
- *   MalaysiaMap.picker(root, options)         drop / drag a pin to set a shop's location
+ *   MalaysiaMap.picker(root, options)         set a shop's pin: type its location, click, drag or use GPS
  *
  * Place search and address lookup use OpenStreetMap's Nominatim service.
- * Its usage policy allows at most one request per second, so we search only
- * when the user presses Search/Enter and throttle the address lookups.
+ * Its usage policy allows at most one request per second and no
+ * search-as-you-type, so we look a location up only on Enter or when the
+ * Location box loses focus, and throttle the address lookups.
  */
 (function () {
     'use strict';
@@ -14,6 +15,12 @@
     var TILES = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
     var ATTRIBUTION = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
     var NOMINATIM = 'https://nominatim.openstreetmap.org';
+
+    // Phones and tablets: say "tap" rather than "click", and keep one-finger swipes
+    // on the shop form's map for scrolling the page.
+    var TOUCH = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+    var TAP = TOUCH ? 'tap' : 'click';
+    var RETRY = TOUCH ? 'tap Search on the keyboard' : 'press Enter in Location';
 
     // ---------- helpers ----------
 
@@ -35,17 +42,24 @@
         return a;
     }
 
+    // Shown in place of the map when Leaflet couldn't be downloaded.
+    function mapUnavailable(el) {
+        el.classList.add('map-error');
+        el.textContent = 'The map couldn’t load. Check your internet connection, then reload the page.';
+        return null;
+    }
+
     // A map that opens on Malaysia and can't be dragged far away from it.
-    function baseMap(el) {
+    function baseMap(el, extraOptions) {
         var b = JSON.parse(el.dataset.bounds);
         var malaysia = L.latLngBounds([b.south, b.west], [b.north, b.east]);
 
-        var map = L.map(el, {
+        var map = L.map(el, L.extend({
             maxBounds: malaysia.pad(0.15),
             maxBoundsViscosity: 0.8,
             minZoom: 4,
             zoomSnap: 0.5,
-        });
+        }, extraOptions));
         L.tileLayer(TILES, { maxZoom: 19, attribution: ATTRIBUTION }).addTo(map);
         map.fitBounds(malaysia);
         map.malaysia = malaysia;
@@ -66,10 +80,14 @@
                 button.disabled = false;
                 button.textContent = label;
                 callback(L.latLng(pos.coords.latitude, pos.coords.longitude));
-            }, function () {
+            }, function (error) {
                 button.disabled = false;
                 button.textContent = label;
-                alert('Could not get your location. Allow location access in your browser and try again.');
+                alert(error.code === 1
+                    ? 'Location access is blocked. Allow it for this site in your browser settings, then try again.'
+                    : error.code === 3
+                        ? 'Finding your location took too long. Please try again.'
+                        : 'Your location is not available right now. Try again, or pin the shop on the map.');
             }, { enableHighAccuracy: true, timeout: 10000 });
         });
     }
@@ -81,27 +99,74 @@
         }).addTo(map).bindTooltip('You are here');
     }
 
+    // For a map inside a scrolling page on a touch screen (created with dragging
+    // off): one finger scrolls the page, two fingers move and zoom the map. Leaflet's
+    // pinch-zoom also pans. A one-finger swipe on the map shows how to move it.
+    function twoFingerHint(el) {
+        var hint = h('div', 'map-touch-hint', 'Use two fingers to move the map');
+        var timer = null;
+        el.appendChild(hint);
+        el.addEventListener('touchmove', function (e) {
+            if (e.touches.length !== 1 || e.target.closest('.leaflet-marker-icon')) return; // dragging the pin is fine
+            hint.classList.add('show');
+            clearTimeout(timer);
+            timer = setTimeout(function () { hint.classList.remove('show'); }, 1200);
+        }, { passive: true });
+    }
+
+    // Scroll so the element is fully on screen, if it isn't already.
+    function reveal(el) {
+        var r = el.getBoundingClientRect();
+        if (r.top < 0 || r.bottom > window.innerHeight) {
+            el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+    }
+
     function tidyAddress(displayName) {
         return displayName.replace(/,\s*Malaysia$/, '').slice(0, 255);
     }
 
     // ---------- overview: every shop on one map ----------
 
+    var isWebLink = function (url) { return /^https?:\/\//i.test(url || ''); };
+
     function shopPopup(shop) {
         var box = h('div', 'popup');
         box.append(h('strong', null, shop.name));
-        if (shop.description) box.append(h('p', null, shop.description));
-        box.append(h('p', null, shop.address));
+
+        // The address opens Google Maps (the shop's own link, or the pin).
+        var address = isWebLink(shop.mapsUrl) ? link(shop.address + ' ↗', shop.mapsUrl, true) : h('p', null, shop.address);
+        address.className = 'popup-address';
+        box.append(address);
+
+        if (shop.description) {
+            var text = shop.description.length > 160 ? shop.description.slice(0, 160).trim() + '…' : shop.description;
+            box.append(h('p', null, text));
+        }
+        if (isWebLink(shop.otherLink)) {
+            var source = link('🔗 ' + shop.otherLinkLabel, shop.otherLink, true);
+            source.className = 'popup-source';
+            box.append(source);
+        }
         box.append(h('div', 'by', 'Added by ' + shop.by));
 
         var links = h('div', 'links');
-        links.append(link('Directions', 'https://www.google.com/maps/dir/?api=1&destination=' + shop.lat + ',' + shop.lng, true));
+        if (isWebLink(shop.directionsUrl)) {
+            // Opens the "Waze or Google Maps?" pop-up (public/js/directions.js).
+            var directions = link('Directions', shop.directionsUrl, true);
+            directions.dataset.directions = '';
+            directions.dataset.name = shop.name;
+            directions.dataset.waze = shop.wazeUrl;
+            directions.dataset.gmaps = shop.directionsUrl;
+            links.append(directions);
+        }
         if (shop.editUrl) links.append(link('Edit', shop.editUrl));
         box.append(links);
         return box;
     }
 
     function overview(el, shops, options) {
+        if (!window.L) return mapUnavailable(el);
         var map = baseMap(el);
         var markers = {};
 
@@ -110,6 +175,13 @@
                 .addTo(map)
                 .bindPopup(shopPopup(shop));
         });
+
+        // /map?state=Selangor zooms to that state's shops.
+        var inState = shops.filter(function (shop) { return options.state && shop.state === options.state; });
+        if (inState.length) {
+            var area = L.latLngBounds(inState.map(function (shop) { return [shop.lat, shop.lng]; }));
+            map.fitBounds(area.pad(0.3), { maxZoom: 14 });
+        }
 
         // /map?shop=12 opens that shop's pin.
         if (options.focus && markers[options.focus]) {
@@ -146,23 +218,52 @@
 
     // ---------- picker: set one shop's pin ----------
 
+    function fetchJson(url) {
+        return fetch(url).then(function (res) {
+            if (!res.ok) {
+                var error = new Error('Lookup failed with HTTP ' + res.status);
+                error.status = res.status;
+                throw error;
+            }
+            return res.json();
+        });
+    }
+
+    function searchPlaces(query) {
+        var url = NOMINATIM + '/search?format=jsonv2&addressdetails=1&countrycodes=my&limit=5&accept-language=en&q=' + encodeURIComponent(query);
+        return fetchJson(url).then(function (places) { return Array.isArray(places) ? places : []; });
+    }
+
+    function wait(ms) {
+        return new Promise(function (resolve) { setTimeout(resolve, ms); });
+    }
+
     function picker(root, options) {
-        var map = baseMap(root.querySelector('.map'));
+        var mapEl = root.querySelector('.map');
+        if (!window.L) return mapUnavailable(mapEl);
+        var map = baseMap(mapEl, { dragging: !TOUCH });
+        if (TOUCH) twoFingerHint(mapEl);
+        var form = root.closest('form');
+        var submitButton = form.querySelector('[type=submit]');
         var latInput = root.querySelector('[name=latitude]');
         var lngInput = root.querySelector('[name=longitude]');
         var coords = root.querySelector('[data-coords]');
         var results = root.querySelector('[data-results]');
-        var search = root.querySelector('input[type=search]');
         var address = options.address;
+        var stateSelect = options.state;   // optional <select>
+        var areaInput = options.area;      // optional <input>
+        var autoState = false;             // true while State / Area came from a map lookup, not the user
+        var autoArea = false;
+        var pastedState = false;           // true while they came from pasted text (the map won't replace them)
+        var pastedArea = false;
 
         var marker = null;
-        var autoFilled = false; // true while the location text came from a lookup, not the user
+        var autoFilled = false;               // true while the location text came from the pin, not the user
         var lookupTimer = null;
-        var lookupSeq = 0;
-
-        if (address) {
-            address.addEventListener('input', function () { autoFilled = false; });
-        }
+        var lookupSeq = 0;                    // pin -> address lookups
+        var findSeq = 0;                      // typed location -> pin lookups
+        var finding = null;                   // promise while a typed location is being looked up
+        var lastFound = address.value.trim(); // the location text we last looked up
 
         function showCoords(text, state) {
             coords.textContent = text;
@@ -187,7 +288,7 @@
 
             if (!marker) {
                 marker = L.marker(latlng, { draggable: true, autoPan: true }).addTo(map);
-                marker.on('dragend', function () { setPin(marker.getLatLng()); });
+                marker.on('dragend', function () { pinByHand(marker.getLatLng()); });
             } else {
                 marker.setLatLng(latlng);
             }
@@ -195,24 +296,69 @@
             latInput.value = latlng.lat.toFixed(7);
             lngInput.value = latlng.lng.toFixed(7);
             showCoords(pinnedText(latlng) + ' Drag the pin to adjust it.', 'set');
-            if (opts.zoom) map.setView(latlng, opts.zoom);
+            if (opts.zoom) map.flyTo(latlng, opts.zoom, { duration: 0.8 });
 
             if (opts.placeName) {
-                // A search result: already known to be in Malaysia, and we have its name.
+                // From a search: already known to be in Malaysia, and we have its name.
                 clearTimeout(lookupTimer);
                 lookupSeq++;
                 if (canFillAddress()) {
                     address.value = tidyAddress(opts.placeName);
                     autoFilled = true;
                 }
+                fillStateArea(opts.address);
             } else {
                 lookupSpot(latlng);
             }
         }
 
+        // Clicking, dragging or "Use my location" wins over a typed location still being looked up.
+        function pinByHand(latlng, opts) {
+            findSeq++;
+            finding = null;
+            results.replaceChildren();
+            setPin(latlng, opts);
+        }
+
+        // Fill State and Area from an OpenStreetMap address, unless the user set them.
+        // Same rules as Shop::placeFromAddress() on the server; the lists come from
+        // the State select's data attributes so they're defined once, in Shop.php.
+        function fillStateArea(place) {
+            if (!place || !stateSelect || !areaInput) return;
+            var codes = JSON.parse(stateSelect.dataset.codes);
+            var aliases = JSON.parse(stateSelect.dataset.aliases);
+            var fields = JSON.parse(stateSelect.dataset.areaFields);
+
+            var state = codes[place['ISO3166-2-lvl4']] || stateFromName(place.state, codes, aliases);
+            if (state && (!stateSelect.value || autoState) && !pastedState) {
+                stateSelect.value = state;
+                autoState = true;
+            }
+
+            var council = new RegExp(stateSelect.dataset.council, 'i');
+            var area = null;
+            fields.some(function (field) {
+                area = (place[field] || '').trim().replace(council, '').trim() || null;
+                return area;
+            });
+            if (area && (!areaInput.value.trim() || autoArea) && !pastedArea) {
+                areaInput.value = area;
+                autoArea = true;
+            }
+        }
+
+        function stateFromName(name, codes, aliases) {
+            name = (name || '').toLowerCase();
+            if (!name) return null;
+            var lookup = Object.assign({}, aliases);
+            Object.keys(codes).forEach(function (code) { lookup[codes[code].toLowerCase()] = codes[code]; });
+            var hit = Object.keys(lookup).filter(function (fragment) { return name.indexOf(fragment) !== -1; })[0];
+            return hit ? lookup[hit] : null;
+        }
+
         // Never overwrite a location the user typed themselves.
         function canFillAddress() {
-            return address && (!address.value.trim() || autoFilled);
+            return !address.value.trim() || autoFilled;
         }
 
         // Reverse-geocode the pin (throttled): fill in the address, and warn when the
@@ -224,8 +370,7 @@
             lookupTimer = setTimeout(function () {
                 var url = NOMINATIM + '/reverse?format=jsonv2&zoom=18&accept-language=en'
                     + '&lat=' + latlng.lat + '&lon=' + latlng.lng;
-                fetch(url)
-                    .then(function (res) { return res.json(); })
+                fetchJson(url)
                     .then(function (data) {
                         if (seq !== lookupSeq) return;
                         var place = data.address || {};
@@ -239,61 +384,239 @@
                             address.value = tidyAddress(data.display_name);
                             autoFilled = true;
                         }
+                        fillStateArea(place);
                     })
                     .catch(function () { /* the user can type the location themselves */ });
             }, 800);
         }
 
-        function note(text) {
-            return h('li', 'note', text);
-        }
+        // ----- typed location -> map -----
 
-        function runSearch() {
-            var q = search.value.trim();
-            if (!q) return;
-            results.replaceChildren(note('Searching…'));
+        // Look up what the user typed in Location, then fly the map and the pin there.
+        // Runs on Enter or when the box loses focus; never while typing, as Nominatim's
+        // usage policy forbids search-as-you-type.
+        // opts.reveal: scroll the map into view when found (on a phone it is below the box).
+        function findTypedLocation(opts) {
+            var query = address.value.trim();
+            if (!query || autoFilled || query === lastFound) return finding || Promise.resolve();
+            lastFound = query;
+            var seq = ++findSeq;
+            results.replaceChildren();
+            showCoords('Finding "' + query + '" on the map…', null);
 
-            var url = NOMINATIM + '/search?format=jsonv2&countrycodes=my&limit=5&accept-language=en&q=' + encodeURIComponent(q);
-            fetch(url)
-                .then(function (res) { return res.json(); })
-                .then(function (places) {
-                    results.replaceChildren();
+            finding = lookupAddress(query)
+                .then(function (result) {
+                    var places = result.places;
+                    if (seq !== findSeq) return 'stale';
                     if (!places.length) {
-                        results.append(note('No places found. Try another name, or click the map.'));
-                        return;
+                        showCoords('Could not find "' + query + '" on the map. ' + TAP.charAt(0).toUpperCase() + TAP.slice(1) + ' the map to pin the shop instead.', 'warn');
+                        return 'not-found';
                     }
-                    places.forEach(function (place) {
-                        var item = h('li', null, place.display_name);
-                        item.tabIndex = 0;
-                        function choose() {
-                            results.replaceChildren();
-                            setPin([+place.lat, +place.lon], { zoom: 17, placeName: place.display_name });
-                        }
-                        item.addEventListener('click', choose);
-                        item.addEventListener('keydown', function (e) {
-                            if (e.key === 'Enter') {
-                                e.preventDefault();
-                                choose();
-                            }
-                        });
-                        results.append(item);
-                    });
+                    setPin([+places[0].lat, +places[0].lon], { zoom: result.precision === 'area' ? 15 : 17, placeName: places[0].display_name, address: places[0].address });
+                    if (result.precision === 'area') {
+                        showCoords(pinnedText(marker.getLatLng()) + ' Couldn’t find the exact address, so the pin is only in "' + result.matched + '". Drag it to the shop.', 'warn');
+                    } else if (result.precision === 'street') {
+                        showCoords(pinnedText(marker.getLatLng()) + ' Pinned on ' + result.matched.split(',')[0].trim() + ', the street in the address. Drag the pin onto the shop if needed.', 'set');
+                    } else {
+                        showCoords(pinnedText(marker.getLatLng()) + ' Found from the location you typed. Drag the pin to adjust it.', 'set');
+                        listOtherMatches(distinctPlaces(places).slice(1));
+                    }
+                    if (opts && opts.reveal) reveal(mapEl);
+                    return result.precision === 'area' ? 'approximate' : result.precision === 'street' ? 'street' : 'found';
                 })
-                .catch(function () {
-                    results.replaceChildren(note('Search failed. Check your connection and try again.'));
+                .catch(function (error) {
+                    if (seq !== findSeq) return 'stale';
+                    lastFound = ''; // let Enter try the same text again
+                    showCoords(error.status === 429
+                        ? 'The map search is busy. Wait a few seconds, then ' + RETRY + ' to try again.'
+                        : 'Couldn’t look up that location. Check your connection and ' + RETRY + ' to try again, or ' + TAP + ' the map to pin the shop.', 'warn');
+                    return 'error';
+                })
+                .then(function (result) {
+                    if (seq === findSeq) finding = null;
+                    return result;
                 });
+            return finding;
         }
 
-        // Enter in the search box searches instead of submitting the shop form.
-        search.addEventListener('keydown', function (e) {
+        // OpenStreetMap often can't match a whole Malaysian address (unit numbers,
+        // floors, or a postal town that differs from its own), so try simpler forms,
+        // most precise first, one request a second as Nominatim asks. For
+        //   "G-09, Ground Floor, Tower 4&5, PFCC, Jalan Puteri 1/2, Bandar Puteri, 47100 Puchong, Selangor"
+        // the unit and floor parts are dropped, then it tries the rest, the building
+        // ("PFCC"), the street ("Jalan Puteri 1/2"), the area ("Bandar Puteri, Puchong")
+        // and the town ("Puchong, Selangor").
+        // A part looked up on its own must be in the address's state, and a building
+        // also in its town, since names repeat across Malaysia. Resolves to
+        // { places, precision: 'exact' | 'street' | 'area', matched }.
+        var UNIT_PART = /^(?:(?:no\.?|lot|unit|suite|shop|block|blok|tower|level|lvl|floor|tingkat|aras|ground|lobby)\b|(?:ground|first|second|third|\d+(?:st|nd|rd|th))\s+floor\b|(?:[a-z]|lg|ug|gf)?-?\d+[a-z]?(?:[-\/]\d+[a-z]?)*$)/i;
+        var STREET_PART = /^(?:jalan|jln|lorong|lrg|persiaran|lebuh|lebuhraya)\b/i;
+        var AREA_PART = /^(?:kawasan|taman|tmn|bandar|kampung|kg|desa|pusat|bukit|seksyen|section|ss\s?\d)\b/i;
+
+        function lookupAddress(query) {
+            var parts = query.split(',').map(function (p) { return p.trim(); }).filter(Boolean);
+            var codes = stateSelect ? JSON.parse(stateSelect.dataset.codes) : {};
+            var aliases = stateSelect ? JSON.parse(stateSelect.dataset.aliases) : {};
+            var state = stateSelect ? stateFromName(query, codes, aliases) : null;
+            var stateNames = Object.keys(codes).map(function (code) { return codes[code].toLowerCase(); });
+            var isState = function (part) { return stateNames.indexOf(part.toLowerCase()) !== -1; };
+
+            // Unit, floor and tower parts at the start never match anything.
+            while (parts.length > 1 && UNIT_PART.test(parts[0])) parts.shift();
+            var cleaned = parts.join(', ');
+
+            // The town: after the postcode ("47100 Puchong"), or the last place before the state.
+            var town = null;
+            parts.forEach(function (part) {
+                var m = part.match(/^\d{5}\s+(.+)$/);
+                if (m) town = m[1];
+            });
+            if (!town) {
+                town = parts.slice(1).reverse().filter(function (part) {
+                    return !STREET_PART.test(part) && !/^\d/.test(part) && !isState(part);
+                })[0] || null;
+            }
+
+            // How precise a match for this text is, from what it starts with: a street
+            // gives the street, an area or town only the area. A single name ("PFCC",
+            // "Pavilion KL") is exactly what was asked for.
+            var precisionOf = function (text) {
+                var first = text.split(',')[0].trim();
+                if (text.indexOf(',') === -1) return 'exact';
+                if (STREET_PART.test(first)) return 'street';
+                if (AREA_PART.test(first) || /^\d/.test(first) || isState(first)) return 'area';
+                return 'exact';
+            };
+
+            var tries = [{ text: cleaned, precision: precisionOf(cleaned) }];
+            // The building or landmark: the part just before the street ("PFCC").
+            var street = parts.filter(function (part) { return STREET_PART.test(part); })[0];
+            var building = street ? parts[parts.indexOf(street) - 1] : null;
+            if (building && !AREA_PART.test(building) && !/^\d/.test(building) && !isState(building)) {
+                tries.push({ text: building, precision: 'exact', sameState: true, sameTown: true });
+            }
+            if (parts.length > 2) {
+                var shorter = parts.slice(1).join(', ');
+                tries.push({ text: shorter, precision: precisionOf(shorter) });
+            }
+            parts.forEach(function (part) {
+                if (STREET_PART.test(part) && parts.length > 1) tries.push({ text: part, precision: 'street', sameState: true });
+            });
+            parts.forEach(function (part) {
+                if (AREA_PART.test(part) && parts.length > 1) {
+                    tries.push({ text: part + (town ? ', ' + town : ''), precision: 'area', sameState: true });
+                }
+            });
+            if (town) tries.push({ text: town + (state ? ', ' + state : ''), precision: 'area' });
+
+            var seen = {};
+            tries = tries.filter(function (t) {
+                var key = t.text.toLowerCase();
+                return seen[key] ? false : (seen[key] = true);
+            }).slice(0, 6);
+
+            var inTown = function (place) {
+                return !!town && (place.display_name || '').toLowerCase().indexOf(town.toLowerCase()) !== -1;
+            };
+
+            var i = 0;
+            function next() {
+                if (i >= tries.length) return Promise.resolve({ places: [], precision: null, matched: null });
+                var attempt = tries[i];
+                return (i++ > 0 ? wait(1100) : Promise.resolve())
+                    .then(function () { return searchPlaces(attempt.text); })
+                    .then(function (places) {
+                        if (attempt.sameState && state) {
+                            places = places.filter(function (p) { return placeState(p.address) === state; });
+                        }
+                        if (attempt.sameTown && town) places = places.filter(inTown);
+                        // Where a name repeats, prefer the one in the address's town.
+                        places = places.filter(inTown).concat(places.filter(function (p) { return !inTown(p); }));
+                        return places.length
+                            ? { places: places, precision: attempt.precision, matched: attempt.text }
+                            : next();
+                    });
+            }
+            return next();
+        }
+
+        function placeState(place) {
+            if (!place || !stateSelect) return null;
+            var codes = JSON.parse(stateSelect.dataset.codes);
+            return codes[place['ISO3166-2-lvl4']] || stateFromName(place.state, codes, JSON.parse(stateSelect.dataset.aliases));
+        }
+
+
+        // A long road comes back as several pieces with the same name. Keep a place
+        // only if its name is new and it is more than 300 m from every place kept.
+        function distinctPlaces(places) {
+            var kept = [];
+            places.forEach(function (place) {
+                var here = L.latLng(+place.lat, +place.lon);
+                var repeat = kept.some(function (k) {
+                    return k.display_name === place.display_name
+                        || here.distanceTo([+k.lat, +k.lon]) < 300;
+                });
+                if (!repeat) kept.push(place);
+            });
+            return kept;
+        }
+
+        function listOtherMatches(places) {
+            results.replaceChildren();
+            if (!places.length) return;
+            results.append(h('li', 'note', 'Not the right place? Other matches:'));
+            places.forEach(function (place) {
+                var item = h('li', null, place.display_name);
+                item.tabIndex = 0;
+                function choose() {
+                    results.replaceChildren();
+                    setPin([+place.lat, +place.lon], { zoom: 17, placeName: place.display_name, address: place.address });
+                }
+                item.addEventListener('click', choose);
+                item.addEventListener('keydown', function (e) {
+                    if (e.key === 'Enter') {
+                        e.preventDefault();
+                        choose();
+                    }
+                });
+                results.append(item);
+            });
+        }
+
+        address.addEventListener('input', function () { autoFilled = false; });
+        if (stateSelect) stateSelect.addEventListener('change', function () { autoState = pastedState = false; });
+        if (areaInput) areaInput.addEventListener('input', function () { autoArea = pastedArea = false; });
+
+        // Enter (Search on a phone keyboard) in Location finds it on the map instead
+        // of submitting the form. On a phone, close the keyboard so the map shows.
+        address.addEventListener('keydown', function (e) {
             if (e.key === 'Enter') {
                 e.preventDefault();
-                runSearch();
+                findTypedLocation({ reveal: true });
+                if (TOUCH) address.blur();
             }
         });
-        root.querySelector('[data-search]').addEventListener('click', runSearch);
+        address.addEventListener('change', function () { findTypedLocation(); });
 
-        map.on('click', function (e) { setPin(e.latlng); });
+        // Saving straight from the Location box: finish the lookup first and show
+        // the pin, so the shop is never saved at a spot the user hasn't seen.
+        form.addEventListener('submit', function (e) {
+            var query = address.value.trim();
+            var unchecked = query && !autoFilled && query !== lastFound;
+            if (!finding && !unchecked && (latInput.value || !query)) return;
+
+            e.preventDefault();
+            findTypedLocation().then(function () {
+                mapEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                if (latInput.value && !coords.classList.contains('warn')) {
+                    showCoords(pinnedText(L.latLng(+latInput.value, +lngInput.value))
+                        + ' Check the pin, then press "' + submitButton.textContent.trim() + '" again.', 'set');
+                }
+            });
+        });
+
+        map.on('click', function (e) { pinByHand(e.latlng); });
 
         var dot = null;
         onLocate(root.querySelector('[data-locate]'), function (here) {
@@ -302,17 +625,63 @@
                 return;
             }
             dot = youAreHere(map, here, dot);
-            setPin(here, { zoom: 17 });
+            pinByHand(here, { zoom: 17 });
         });
 
-        // Editing, or coming back after a validation error: show the saved pin.
+        // Editing, or back after a validation error: show the saved pin, or find
+        // the typed location if there is no pin yet.
         var lat = parseFloat(latInput.value);
         var lng = parseFloat(lngInput.value);
         if (isFinite(lat) && isFinite(lng)) {
             setPin([lat, lng], { zoom: 16 });
+        } else if (address.value.trim()) {
+            lastFound = '';
+            findTypedLocation();
         }
 
-        return map;
+        // Used by the "Paste a Google Maps link" box (public/js/link-import.js).
+        return {
+            map: map,
+
+            hasPin: function () {
+                return latInput.value !== '';
+            },
+
+            // State and Area read from pasted text: kept even if the map suggests others.
+            setStateArea: function (state, area) {
+                if (state && stateSelect && (!stateSelect.value || autoState || pastedState)) {
+                    stateSelect.value = state;
+                    autoState = false;
+                    pastedState = true;
+                }
+                if (area && areaInput && (!areaInput.value.trim() || autoArea || pastedArea)) {
+                    areaInput.value = area;
+                    autoArea = false;
+                    pastedArea = true;
+                }
+            },
+
+            // Pin a place from a link. Its address becomes the Location unless the user
+            // typed one; State and Area fill in from the pin, as for a map click.
+            placeAt: function (lat, lng, locationText) {
+                if (locationText && canFillAddress()) {
+                    address.value = tidyAddress(locationText);
+                    autoFilled = false; // keep it: the lookup from the pin won't replace it
+                }
+                lastFound = address.value.trim(); // the pin is set, so Save won't look this up again
+                pinByHand(L.latLng(lat, lng), { zoom: 17 });
+                reveal(mapEl);
+            },
+
+            // Look up text such as "Restoran Hakka, Jalan Raja Chulan" as if typed in Location.
+            // Resolves to 'found', 'street', 'approximate', 'not-found' or 'error'.
+            findText: function (text) {
+                address.value = tidyAddress(text);
+                autoFilled = false;
+                lastFound = '';
+                return findTypedLocation({ reveal: true });
+            },
+        };
     }
 
     window.MalaysiaMap = { overview: overview, picker: picker };

@@ -2,6 +2,8 @@
 
 @section('title', 'Add a food shop')
 
+@section('body_class', 'form-page')
+
 @section('content')
     <div class="page-head">
         <div>
@@ -13,5 +15,6 @@
     @include('shops.form', [
         'action' => route('shops.store'),
         'submit' => 'Save shop',
+        'googleLink' => true,
     ])
 @endsection

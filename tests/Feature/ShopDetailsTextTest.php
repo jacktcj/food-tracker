@@ -1,0 +1,111 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\User;
+use App\Support\ShopDetailsText;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Http;
+use Tests\TestCase;
+
+class ShopDetailsTextTest extends TestCase
+{
+    use RefreshDatabase;
+
+    /** Copied from a RedNote post, as in the user's screenshot. */
+    private const POST = "New food court in KL Balakong!\n\n\nFound us! We're facing the outdoors, don't miss us out 🤣🤣\nChicken pot for lunch or dinner... it's absolutely yummy‼️‼️\n\nWaiting for you guys [Reply][Reply]\n 《Xiao You Chicken Pot》 at Century Street Food\n📍 Location: Lot 58568, Jalan KPB 9, Kawasan Perindustrian Balakong, 43300 Seri Kembangan, Selangor.";
+
+    public function test_a_copied_post_fills_every_field(): void
+    {
+        $this->assertSame([
+            'name' => 'Xiao You Chicken Pot',
+            'address' => 'Lot 58568, Jalan KPB 9, Kawasan Perindustrian Balakong, 43300 Seri Kembangan, Selangor',
+            'state' => 'Selangor',
+            'area' => 'Seri Kembangan',
+            'description' => "New food court in KL Balakong!\n\nFound us! We're facing the outdoors, don't miss us out 🤣🤣\nChicken pot for lunch or dinner... it's absolutely yummy‼️‼️\n\nWaiting for you guys\n《Xiao You Chicken Pot》 at Century Street Food",
+        ], ShopDetailsText::parse(self::POST));
+    }
+
+    public function test_labelled_lines_in_chinese_english_and_malay(): void
+    {
+        $chinese = ShopDetailsText::parse("店名：黄亚华小食店\n地址：1, Jalan Alor, Bukit Bintang, 50200 Kuala Lumpur\n营业时间：5pm–4am\n人均：RM30\n电话：03-2144 2463\n烤鸡翅真的绝了");
+        $this->assertSame('黄亚华小食店', $chinese['name']);
+        $this->assertSame('1, Jalan Alor, Bukit Bintang, 50200 Kuala Lumpur', $chinese['address']);
+        $this->assertSame(['Kuala Lumpur', null], [$chinese['state'], $chinese['area']]); // the area comes from the map
+        $this->assertSame("烤鸡翅真的绝了\nHours: 5pm–4am\nPrice: RM30\nPhone: 03-2144 2463", $chinese['description']);
+
+        $malay = ShopDetailsText::parse("Kedai: Restoran Rebung\nAlamat: 5, Jalan Kemuja, Bangsar, 59000 Kuala Lumpur\nWaktu operasi: 8am - 10pm");
+        $this->assertSame(['Restoran Rebung', '5, Jalan Kemuja, Bangsar, 59000 Kuala Lumpur'], [$malay['name'], $malay['address']]);
+        $this->assertSame('Hours: 8am - 10pm', $malay['description']);
+    }
+
+    public function test_an_address_over_several_lines_or_without_a_label(): void
+    {
+        $lines = ShopDetailsText::parse("📍 No. 12, Jalan SS 2/24,\nSS 2, 47300 Petaling Jaya,\nSelangor\nBest char kuey teow!");
+        $this->assertSame('No. 12, Jalan SS 2/24, SS 2, 47300 Petaling Jaya, Selangor', $lines['address']);
+        $this->assertSame(['Selangor', 'Petaling Jaya'], [$lines['state'], $lines['area']]);
+        $this->assertSame('Best char kuey teow!', $lines['description']);
+
+        $unlabelled = ShopDetailsText::parse("Super good nasi lemak\n23, Jalan Puchong Utama 1, 47100 Puchong, Selangor\n#nasilemak #puchong");
+        $this->assertSame('23, Jalan Puchong Utama 1, 47100 Puchong, Selangor', $unlabelled['address']);
+        $this->assertSame('Puchong', $unlabelled['area']);
+        $this->assertSame('Super good nasi lemak', $unlabelled['description']); // the hashtag line is dropped
+    }
+
+    public function test_text_without_details_gives_nothing(): void
+    {
+        $this->assertSame(
+            ['name' => null, 'address' => null, 'state' => null, 'area' => null, 'description' => null],
+            ShopDetailsText::parse('https://www.rednote.com/en/discovery/item/6aa8e0a0000000000d0292e7'),
+        );
+    }
+
+    // ---------- The paste endpoint ----------
+
+    private function paste(string $text)
+    {
+        return $this->actingAs(User::factory()->create())->postJson('/shops/link', ['text' => $text]);
+    }
+
+    public function test_pasting_a_post_returns_the_details_without_contacting_anyone(): void
+    {
+        Http::fake();
+
+        $this->paste(self::POST)->assertOk()->assertJson([
+            'name' => 'Xiao You Chicken Pot',
+            'address' => 'Lot 58568, Jalan KPB 9, Kawasan Perindustrian Balakong, 43300 Seri Kembangan, Selangor',
+            'state' => 'Selangor',
+            'area' => 'Seri Kembangan',
+            'lat' => null,
+            'note' => null,
+        ]);
+
+        Http::assertNothingSent();
+    }
+
+    public function test_a_post_with_a_google_maps_link_gets_the_exact_pin_and_the_text(): void
+    {
+        $text = "《Wong Ah Wah》 best wings in KL!\nhttps://www.google.com/maps/place/Wong+Ah+Wah/@3.1456,101.7061,17z/data=!3d3.1454762!4d101.7086234";
+
+        $this->paste($text)->assertOk()->assertJson([
+            'name' => 'Wong Ah Wah', 'lat' => 3.1454762, 'lng' => 101.7086234,
+            'description' => '《Wong Ah Wah》 best wings in KL!',
+        ]);
+    }
+
+    public function test_the_name_shared_with_a_google_link_is_not_a_description(): void
+    {
+        $this->paste("Wong Ah Wah\nhttps://www.google.com/maps/place/1,+Jalan+Alor/@3.1455,101.7085,17z")
+            ->assertOk()
+            ->assertJson(['name' => 'Wong Ah Wah', 'description' => null]);
+    }
+
+    public function test_pastes_without_details_explain_what_to_do(): void
+    {
+        $this->paste('https://www.rednote.com/en/discovery/item/6aa8e0a0000000000d0292e7')->assertStatus(422)
+            ->assertJson(['message' => 'Only Google Maps links can be read. For a post on another app, copy the post’s text and paste that here instead.']);
+
+        $this->paste('Love this place so much, will come again!')->assertStatus(422)
+            ->assertJson(['message' => 'Couldn’t find the shop’s name or address in that text. Fill them in below, or paste text with a line like “📍 Address: …”.']);
+    }
+}

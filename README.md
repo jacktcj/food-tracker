@@ -5,6 +5,7 @@ A small Laravel 13 app for sharing food shops around Malaysia. Users and shops a
 - **Register / log in** with a name and password.
 - **Dashboard** (`/dashboard`) lists every shop. Anyone can add a shop; only the person who added it can edit or delete it. **Nearest first** sorts the list by distance from you.
 - **Add a shop** (`/shops/create`) asks for a name, an optional description and a location, and you pin it on a map of Malaysia. To pin it, click the map, drag the pin, search for a place or use your current location. If you leave the location empty, it's filled in from the pin.
+- **Paste a Google Maps link or the shop's details** on the Add-shop page. A Google Maps link (share link or full link) gives the name and exact pin. Text copied from a post or message (RedNote, Facebook, WhatsApp…) gives the name (a `Name:` line or 《…》), the address (a `📍`/`Address:`/`地址` line, or a line with a postcode), state and area, hours, price and phone, and the rest as the description. Only what's pasted is read; Google share links are expanded by following their redirect, and only to Google addresses.
 - **Map** (`/map`) shows every shop pinned on Malaysia. Click a pin for details and directions, or click an empty spot to add a shop there.
 
 Maps use [Leaflet](https://leafletjs.com) with OpenStreetMap tiles. Place search and address lookup use OpenStreetMap's Nominatim service. None of them needs an API key.
@@ -38,6 +39,16 @@ The connection settings are in `.env` (`DB_*`). TiDB Cloud needs TLS, so `MYSQL_
 ```sh
 docker compose run --rm app php artisan migrate   # create the users and shops tables
 ```
+
+## State and area
+
+Shops are grouped on the dashboard by state, then area. Both fill in from the pin when a shop is added. For shops saved before these fields existed, run:
+
+```sh
+docker compose run --rm app php artisan shops:fill-locations
+```
+
+This looks up each shop's pin with OpenStreetMap, one per second, and only fills in what's missing.
 
 ## Deploy to Render
 

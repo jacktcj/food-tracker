@@ -2,6 +2,8 @@
 
 @section('title', 'Edit '.$shop->name)
 
+@section('body_class', 'form-page')
+
 @section('content')
     <div class="page-head">
         <div>

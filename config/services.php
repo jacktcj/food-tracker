@@ -35,4 +35,10 @@ return [
         ],
     ],
 
+    // OpenStreetMap's address lookup, used by `php artisan shops:fill-locations`.
+    // Its usage policy asks callers to identify their app in the User-Agent.
+    'nominatim' => [
+        'user_agent' => env('NOMINATIM_USER_AGENT', 'laravel-shop-locations/1.0'),
+    ],
+
 ];

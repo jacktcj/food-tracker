@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Shop;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Str;
 use Tests\TestCase;
 
 class ShopTest extends TestCase
@@ -17,8 +18,11 @@ class ShopTest extends TestCase
             'name' => 'Nasi Lemak Antarabangsa',
             'description' => 'Famous nasi lemak, opens late.',
             'address' => 'Jalan Raja Muda Abdul Aziz, Kampung Baru, Kuala Lumpur',
+            'state' => 'Kuala Lumpur',
+            'area' => 'Kampung Baru',
             'latitude' => '3.1652000',
             'longitude' => '101.6993000',
+            'form_token' => (string) Str::uuid(),
         ], $overrides);
     }
 
@@ -43,7 +47,7 @@ class ShopTest extends TestCase
             ->assertOk()
             ->assertSee('My Char Kuey Teow')
             ->assertSee('Someone Elses Roti Canai')
-            ->assertSee('2 shops pinned')
+            ->assertSee('2 shops in 1 state')
             ->assertSee('1 added by you');
     }
 
@@ -193,5 +197,84 @@ class ShopTest extends TestCase
 
         $this->actingAs($shop->user)->get('/map')
             ->assertDontSee('<script>alert(1)</script>', false);
+    }
+
+    public function test_the_create_form_has_a_one_time_token(): void
+    {
+        $this->actingAs(User::factory()->create())->get('/shops/create')
+            ->assertOk()
+            ->assertSee('name="form_token"', false);
+    }
+
+    public function test_sending_the_same_form_twice_creates_one_shop(): void
+    {
+        $user = User::factory()->create();
+        $form = $this->validShop();
+
+        $this->actingAs($user)->post('/shops', $form)
+            ->assertRedirect('/dashboard')
+            ->assertSessionHas('status', 'Added Nasi Lemak Antarabangsa.');
+
+        // Second click / browser resend: same message, no second shop.
+        $this->actingAs($user)->post('/shops', $form)
+            ->assertRedirect('/dashboard')
+            ->assertSessionHasNoErrors()
+            ->assertSessionHas('status', 'Added Nasi Lemak Antarabangsa.');
+
+        $this->assertSame(1, Shop::count());
+    }
+
+    public function test_a_form_without_its_token_is_refused(): void
+    {
+        $this->actingAs(User::factory()->create())
+            ->post('/shops', $this->validShop(['form_token' => null]))
+            ->assertSessionHasErrors(['form_token' => 'This form is out of date. Reload the page and try again.']);
+
+        $this->assertSame(0, Shop::count());
+    }
+
+    public function test_the_same_shop_cannot_be_added_twice_at_the_same_spot(): void
+    {
+        Shop::factory()->create(['name' => 'Restoran Rebung', 'latitude' => 3.1455, 'longitude' => 101.7085]);
+
+        // Same name in different case, about 15 m away, by someone else.
+        $this->actingAs(User::factory()->create())
+            ->post('/shops', $this->validShop(['name' => 'restoran rebung', 'latitude' => '3.1456', 'longitude' => '101.7086']))
+            ->assertSessionHasErrors(['name' => '“Restoran Rebung” is already on the map at this spot.']);
+
+        $this->assertSame(1, Shop::count());
+    }
+
+    public function test_same_name_far_away_or_different_name_nearby_is_fine(): void
+    {
+        Shop::factory()->create(['name' => 'Restoran Rebung', 'latitude' => 3.1455, 'longitude' => 101.7085]);
+        $user = User::factory()->create();
+
+        // Another branch, ~6 km away.
+        $this->actingAs($user)
+            ->post('/shops', $this->validShop(['name' => 'Restoran Rebung', 'latitude' => '3.2000', 'longitude' => '101.7085']))
+            ->assertSessionHasNoErrors();
+
+        // A different stall next door.
+        $this->actingAs($user)
+            ->post('/shops', $this->validShop(['name' => 'Kedai Sebelah', 'latitude' => '3.1455', 'longitude' => '101.7085']))
+            ->assertSessionHasNoErrors();
+
+        $this->assertSame(3, Shop::count());
+    }
+
+    public function test_saving_a_shop_unchanged_is_not_a_duplicate_of_itself(): void
+    {
+        $shop = Shop::factory()->create();
+
+        $this->actingAs($shop->user)->put("/shops/{$shop->id}", [
+            'name' => $shop->name,
+            'description' => $shop->description,
+            'address' => $shop->address,
+            'state' => $shop->state,
+            'area' => $shop->area,
+            'latitude' => $shop->latitude,
+            'longitude' => $shop->longitude,
+        ])->assertSessionHasNoErrors()->assertRedirect('/dashboard');
     }
 }

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\User;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -23,8 +24,13 @@ class AuthController extends Controller
             'password' => ['required', 'string', 'min:6', 'confirmed'],
         ]);
 
-        // The model's "hashed" cast hashes the password before it is saved.
-        $user = User::create($data);
+        try {
+            // The model's "hashed" cast hashes the password before it is saved.
+            $user = User::create($data);
+        } catch (UniqueConstraintViolationException) {
+            // Someone registered the same name a moment ago.
+            throw ValidationException::withMessages(['name' => 'The name has already been taken.']);
+        }
 
         Auth::login($user);
         $request->session()->regenerate();
