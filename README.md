@@ -13,6 +13,17 @@ Maps use [Leaflet](https://leafletjs.com) with OpenStreetMap tiles. Place search
 
 You need Docker. PHP doesn't have to be installed on your machine.
 
+First-time setup after cloning:
+
+```sh
+cp .env.example .env                                   # then fill in DB_USERNAME and DB_PASSWORD
+docker compose run --rm app composer install           # builds the image, installs PHP packages
+docker compose run --rm app php artisan key:generate
+docker compose run --rm app php artisan migrate        # creates the users and shops tables
+```
+
+After that:
+
 ```sh
 docker compose up -d          # http://localhost:8090
 docker compose down           # stop
