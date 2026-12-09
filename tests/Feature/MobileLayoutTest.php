@@ -29,7 +29,7 @@ class MobileLayoutTest extends TestCase
         foreach ($manifest['icons'] as $icon) {
             $this->assertFileExists(public_path(ltrim($icon['src'], '/')));
         }
-        $this->assertFileExists(public_path('icons/apple-touch-icon.png'));
+        $this->assertFileExists(public_path('app-icons/apple-touch-icon.png'));
     }
 
     public function test_the_tab_bar_and_form_pages(): void
