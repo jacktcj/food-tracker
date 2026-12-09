@@ -25,8 +25,8 @@ class ShopFactory extends Factory
             'address' => fake()->streetAddress().', Kuala Lumpur',
             'state' => 'Kuala Lumpur',
             'area' => fake()->randomElement(['Bukit Bintang', 'Cheras', 'Kepong', 'Bangsar']),
-            'latitude' => fake()->randomFloat(7, 3.05, 3.25),
-            'longitude' => fake()->randomFloat(7, 101.6, 101.8),
+            'latitude' => fake()->randomFloat(7, 3.13, 3.17),     // central Kuala Lumpur
+            'longitude' => fake()->randomFloat(7, 101.68, 101.72),
         ];
     }
 }

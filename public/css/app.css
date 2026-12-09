@@ -387,3 +387,41 @@ input:focus, textarea:focus, select:focus { outline: 2px solid var(--primary); o
     .sheet[open] { animation: sheet-up .2s ease-out; }
 }
 @keyframes sheet-up { from { transform: translateY(100%); } }
+
+/* ---------- Map page: states first ---------- */
+.map-bar {
+    position: absolute; top: 10px; left: 10px; right: 10px; z-index: 1000;
+    display: grid; gap: 8px; pointer-events: none;
+}
+.map-bar > * { pointer-events: auto; }
+.map-bar-head {
+    justify-self: start; max-width: 100%; display: flex; align-items: center; gap: 8px;
+    padding: 5px 14px 5px 5px; border-radius: 999px; background: rgba(255, 255, 255, .96);
+    box-shadow: 0 2px 10px rgba(0, 0, 0, .14); font-size: .9rem; font-weight: 700;
+}
+.map-bar-title { padding-left: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.map-back {
+    flex: none; padding: 7px 12px; border: 0; border-radius: 999px; cursor: pointer;
+    background: var(--primary); color: #fff; font: inherit; font-size: .85rem; font-weight: 700;
+}
+.map-chips { display: flex; gap: 6px; overflow-x: auto; padding: 2px 2px 4px; scrollbar-width: none; }
+.map-chips::-webkit-scrollbar { display: none; }
+.chip {
+    flex: none; display: inline-flex; align-items: center; gap: 6px; padding: 6px 8px 6px 12px;
+    border: 1px solid var(--border); border-radius: 999px; background: #fff; color: var(--text); cursor: pointer;
+    font: inherit; font-size: .85rem; font-weight: 600; box-shadow: 0 1px 4px rgba(0, 0, 0, .1);
+}
+.chip b {
+    display: inline-grid; place-items: center; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 999px;
+    background: var(--primary-soft); color: var(--primary); font-size: .75rem;
+}
+.chip.active { background: var(--primary); border-color: var(--primary); color: #fff; }
+.chip.active b { background: rgba(255, 255, 255, .25); color: #fff; }
+.state-pin-icon { background: none; border: 0; }
+.state-pin {
+    display: grid; place-items: center; width: 36px; height: 36px; border: 3px solid #fff; border-radius: 50%;
+    background: var(--primary); color: #fff; font-size: .95rem; font-weight: 800; cursor: pointer;
+    box-shadow: 0 3px 10px rgba(0, 0, 0, .28); transition: transform .12s;
+}
+.state-pin:hover { transform: scale(1.1); }
+@media (pointer: coarse) { .chip { padding-top: 9px; padding-bottom: 9px; } }

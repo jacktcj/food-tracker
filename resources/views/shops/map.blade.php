@@ -13,7 +13,7 @@
                 <h1>Malaysia food map</h1>
                 <p class="hide-on-phone">
                     {{ $shops->count() }} {{ Str::plural('shop', $shops->count()) }} pinned{{ $state ? ", zoomed to {$state}" : '' }}.
-                    <span class="mouse-only">Click</span><span class="touch-only">Tap</span> anywhere on the map to add a shop there.
+                    <span class="mouse-only">Click</span><span class="touch-only">Tap</span> a state to see its shops.
                 </p>
             </div>
             <div class="page-actions">
@@ -22,7 +22,9 @@
             </div>
         </div>
 
-        <div id="food-map" class="map map-page" data-bounds="{{ json_encode(App\Models\Shop::BOUNDS) }}"></div>
+        <div id="food-map" class="map map-page" data-bounds="{{ json_encode(App\Models\Shop::BOUNDS) }}"
+             data-outline="{{ asset('data/malaysia.geojson') }}"
+             data-states="{{ asset('data/malaysia-states.geojson') }}"></div>
     </div>
 @endsection
 

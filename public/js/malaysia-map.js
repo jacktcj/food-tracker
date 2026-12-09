@@ -49,6 +49,47 @@
         return null;
     }
 
+    // Everything outside Malaysia is faded, so the map shows Malaysia only. The
+    // outline (Natural Earth 1:10m) generalises coastlines by up to ~5 km, so the
+    // fade is only shown zoomed out (country and West Malaysia views), where that
+    // is a few pixels; closer in it could cover a coastal town such as Kota Kinabalu.
+    var FADE_MAX_ZOOM = 8;
+
+    // Maps open on West (Peninsular) Malaysia, where most shops are; Sabah and
+    // Sarawak are a drag or a state button away.
+    var WEST_MALAYSIA = [[1.25, 99.6], [6.75, 104.4]];
+    var outlines = {};
+
+    function fadeOutsideMalaysia(map, url) {
+        var pane = map.createPane('malaysiaFade');
+        pane.style.zIndex = 350;          // above the map tiles, below pins and pop-ups
+        pane.style.pointerEvents = 'none';
+
+        outlines[url] = outlines[url] || fetchJson(url);
+        outlines[url].then(function (feature) {
+            // Leaflet wants [lat, lng]; GeoJSON gives [lng, lat].
+            var malaysia = feature.geometry.coordinates.map(function (polygon) {
+                return polygon[0].map(function (point) { return [point[1], point[0]]; });
+            });
+            var around = [[-20, 70], [-20, 150], [30, 150], [30, 70]]; // well past where the map can be dragged
+            var fade = L.polygon([around].concat(malaysia), {
+                pane: 'malaysiaFade', stroke: false, fillColor: '#eef1f5', fillOpacity: 0.88, interactive: false,
+            });
+            var border = L.polygon(malaysia, {
+                pane: 'malaysiaFade', fill: false, color: '#2563eb', weight: 1.5, opacity: 0.55, interactive: false,
+            });
+            function update() {
+                var show = map.getZoom() <= FADE_MAX_ZOOM;
+                [fade, border].forEach(function (layer) {
+                    if (show && !map.hasLayer(layer)) layer.addTo(map);
+                    if (!show && map.hasLayer(layer)) layer.remove();
+                });
+            }
+            map.on('zoomend', update);
+            update();
+        }).catch(function () { /* the map works without the fade */ });
+    }
+
     // A map that opens on Malaysia and can't be dragged far away from it.
     function baseMap(el, extraOptions) {
         var b = JSON.parse(el.dataset.bounds);
@@ -58,10 +99,12 @@
             maxBounds: malaysia.pad(0.15),
             maxBoundsViscosity: 0.8,
             minZoom: 4,
-            zoomSnap: 0.5,
+            zoomSnap: 0.25,
         }, extraOptions));
         L.tileLayer(TILES, { maxZoom: 19, attribution: ATTRIBUTION }).addTo(map);
-        map.fitBounds(malaysia);
+        map.home = L.latLngBounds(WEST_MALAYSIA);
+        map.fitBounds(map.home, { padding: [6, 6] });
+        if (el.dataset.outline) fadeOutsideMalaysia(map, el.dataset.outline);
         map.malaysia = malaysia;
         return map;
     }
@@ -165,32 +208,116 @@
         return box;
     }
 
+    // ---------- overview: the Map page ----------
+    //
+    // Opens on Malaysia's states: those with shops are shaded and carry a pin with
+    // how many. Tapping a state (its shape, its pin, or its button in the bar at
+    // the top) zooms to it and shows its shops' pins; "All states" (or zooming
+    // well out) goes back. "Near me" shows every pin around you.
+
     function overview(el, shops, options) {
         if (!window.L) return mapUnavailable(el);
         var map = baseMap(el);
-        var markers = {};
+        map.zoomControl.setPosition('bottomright');
+
+        var markers = {};      // shop id -> marker
+        var byState = {};      // state name -> shops
+        var shown = L.layerGroup().addTo(map);      // shop pins on the map right now
+        var unplaced = L.layerGroup().addTo(map);   // shops without a state: always shown
 
         shops.forEach(function (shop) {
-            markers[shop.id] = L.marker([shop.lat, shop.lng], { title: shop.name })
-                .addTo(map)
-                .bindPopup(shopPopup(shop));
+            markers[shop.id] = L.marker([shop.lat, shop.lng], { title: shop.name }).bindPopup(shopPopup(shop));
+            if (shop.state) {
+                (byState[shop.state] = byState[shop.state] || []).push(shop);
+            } else {
+                unplaced.addLayer(markers[shop.id]);
+            }
         });
 
-        // /map?state=Selangor zooms to that state's shops.
-        var inState = shops.filter(function (shop) { return options.state && shop.state === options.state; });
-        if (inState.length) {
-            var area = L.latLngBounds(inState.map(function (shop) { return [shop.lat, shop.lng]; }));
-            map.fitBounds(area.pad(0.3), { maxZoom: 14 });
+        var bar = stateBar(el);
+        var mode = null;          // 'states', 'state' or 'nearby'
+        var current = null;       // the open state
+        var backBelowZoom = null; // zooming out past this goes back to all states
+        var statesLayer = null;
+        var stateBounds = {};
+        var pins = [];            // { name, latlng, marker }
+        var pinLayer = L.layerGroup();
+        var leaders = L.layerGroup();
+
+        function count(name) { return (byState[name] || []).length; }
+        var most = Math.max.apply(null, Object.keys(byState).map(count).concat(1));
+
+        map.createPane('states').style.zIndex = 380; // above the fade, below pins
+
+        function style(feature) {
+            var name = feature.properties.name;
+            if (mode === 'states') {
+                return count(name)
+                    ? { color: '#2563eb', weight: 1.2, fillColor: '#2563eb', fillOpacity: 0.12 + 0.3 * count(name) / most }
+                    : { color: '#94a3b8', weight: 0.8, fillColor: '#ffffff', fillOpacity: 0.01 };
+            }
+            return name === current
+                ? { color: '#2563eb', weight: 2.5, fillColor: '#2563eb', fillOpacity: 0.03 }
+                : { color: '#94a3b8', weight: 0.8, fillColor: '#ffffff', fillOpacity: 0.01 };
         }
 
-        // /map?shop=12 opens that shop's pin.
-        if (options.focus && markers[options.focus]) {
-            map.setView(markers[options.focus].getLatLng(), 16);
-            markers[options.focus].openPopup();
+        // ----- the three views -----
+
+        function showAll(fit) {
+            mode = 'states';
+            current = null;
+            map.closePopup();
+            shown.clearLayers();
+            if (statesLayer) statesLayer.setStyle(style);
+            pinLayer.addTo(map);
+            leaders.addTo(map);
+            // Leave room at the top for the bar of state buttons.
+            if (fit !== false) map.fitBounds(map.home, { paddingTopLeft: [6, bar.height() + 4], paddingBottomRight: [6, 6] });
+            bar.update();
+            spreadPins();
         }
 
-        // Click an empty spot to start adding a shop there.
+        function showState(name, opts) {
+            if (!stateBounds[name]) return;
+            opts = opts || {};
+            mode = 'state';
+            current = name;
+            map.closePopup();
+            shown.clearLayers();
+            (byState[name] || []).forEach(function (shop) { shown.addLayer(markers[shop.id]); });
+            statesLayer.setStyle(style);
+            pinLayer.remove();
+            leaders.remove();
+            // The state, widened to take in any of its shops pinned outside it.
+            var area = L.latLngBounds(stateBounds[name].getSouthWest(), stateBounds[name].getNorthEast());
+            (byState[name] || []).forEach(function (shop) { area.extend([shop.lat, shop.lng]); });
+            var padding = L.point(24, 24);
+            backBelowZoom = map.getBoundsZoom(area, false, padding) - 1.5;
+            if (opts.fit !== false) map.fitBounds(area, { padding: padding, maxZoom: 15 });
+            bar.update();
+        }
+
+        function showNearby(here) {
+            mode = 'nearby';
+            current = null;
+            shown.clearLayers();
+            Object.keys(markers).forEach(function (id) { shown.addLayer(markers[id]); });
+            if (statesLayer) statesLayer.setStyle(style);
+            pinLayer.remove();
+            leaders.remove();
+            backBelowZoom = 7;
+            map.setView(here, 14);
+            bar.update();
+        }
+
+        map.on('zoomend', function () {
+            if (mode !== 'states' && statesLayer && map.getZoom() < backBelowZoom) showAll(false);
+            if (mode === 'states') spreadPins();
+        });
+
+        // While a state is open (or near me), tap an empty spot to add a shop there.
         map.on('click', function (e) {
+            if (mode === 'states') return;
             var box = h('div', 'popup');
             if (!map.malaysia.contains(e.latlng)) {
                 box.append(h('p', null, 'Shops must be inside Malaysia.'));
@@ -209,9 +336,150 @@
             var dot = null;
             onLocate(options.locateButton, function (here) {
                 dot = youAreHere(map, here, dot);
-                map.setView(here, 14);
+                showNearby(here);
             });
         }
+
+        // ----- state pins: how many shops each state has -----
+
+        // On a narrow screen the pins for Selangor, Kuala Lumpur and Putrajaya would
+        // sit on top of each other: push overlapping pins apart (a thin line shows
+        // where each belongs).
+        function spreadPins() {
+            if (mode !== 'states' || !pins.length) return;
+            var items = pins.map(function (pin) {
+                return { pin: pin, at: map.latLngToLayerPoint(pin.latlng), off: L.point(0, 0) };
+            });
+            var gap = 42; // pins are 36 px wide: keep a little space between them
+            for (var round = 0; round < 40; round++) {
+                var moved = false;
+                for (var i = 0; i < items.length; i++) {
+                    for (var j = i + 1; j < items.length; j++) {
+                        var a = items[i].at.add(items[i].off);
+                        var b = items[j].at.add(items[j].off);
+                        var d = a.distanceTo(b);
+                        if (d >= gap) continue;
+                        var dir = d > 0.5 ? b.subtract(a).divideBy(d) : L.point(1, -0.6 + 0.3 * j);
+                        var push = dir.multiplyBy((gap - d) / 2 + 0.5);
+                        items[i].off = items[i].off.subtract(push);
+                        items[j].off = items[j].off.add(push);
+                        moved = true;
+                    }
+                }
+                if (!moved) break;
+            }
+            leaders.clearLayers();
+            items.forEach(function (item) {
+                var spot = map.layerPointToLatLng(item.at.add(item.off));
+                item.pin.marker.setLatLng(spot);
+                if (item.off.distanceTo(L.point(0, 0)) > 6) {
+                    leaders.addLayer(L.polyline([item.pin.latlng, spot], { color: '#2563eb', weight: 1.5, opacity: 0.7, interactive: false }));
+                    leaders.addLayer(L.circleMarker(item.pin.latlng, { radius: 3, color: '#2563eb', weight: 1, fillColor: '#2563eb', fillOpacity: 1, interactive: false }));
+                }
+            });
+        }
+
+        // ----- the bar at the top: where you are, and a button per state with shops -----
+
+        function stateBar(container) {
+            var root = h('div', 'map-bar');
+            var head = h('div', 'map-bar-head');
+            var back = h('button', 'map-back', '← All states');
+            back.type = 'button';
+            var title = h('span', 'map-bar-title');
+            head.append(back, title);
+            var chips = h('div', 'map-chips');
+            root.append(head, chips);
+            container.appendChild(root);
+            L.DomEvent.disableClickPropagation(root);
+            L.DomEvent.disableScrollPropagation(root);
+            back.addEventListener('click', function () { showAll(); });
+
+            var names = Object.keys(byState).sort(function (a, b) { return count(b) - count(a) || a.localeCompare(b); });
+            names.forEach(function (name) {
+                var chip = h('button', 'chip', name + ' ');
+                chip.type = 'button';
+                chip.dataset.state = name;
+                chip.append(h('b', null, String(count(name))));
+                chip.addEventListener('click', function () { showState(name); });
+                chips.append(chip);
+            });
+
+            return {
+                height: function () { return root.offsetHeight + 10; },
+                update: function () {
+                    back.hidden = mode === 'states' || !statesLayer; // no borders loaded: nothing to go back to
+                    title.textContent = mode === 'state'
+                        ? current + ' · ' + count(current) + (count(current) === 1 ? ' shop' : ' shops')
+                        : mode === 'nearby'
+                            ? 'Shops near you'
+                            : names.length ? (TOUCH ? 'Tap' : 'Click') + ' a state to see its shops' : 'No shops yet';
+                    Array.prototype.forEach.call(chips.children, function (chip) {
+                        chip.classList.toggle('active', chip.dataset.state === current);
+                    });
+                    var active = chips.querySelector('.active');
+                    if (active && active.scrollIntoView) active.scrollIntoView({ block: 'nearest', inline: 'center' });
+                },
+            };
+        }
+
+        // ----- load the state borders, then open the right view -----
+
+        fetchJson(el.dataset.states)
+            .then(function (collection) {
+                statesLayer = L.geoJSON(collection, {
+                    pane: 'states',
+                    style: style,
+                    onEachFeature: function (feature, layer) {
+                        var name = feature.properties.name;
+                        stateBounds[name] = layer.getBounds();
+                        if (!TOUCH) {
+                            layer.bindTooltip(name + (count(name) ? ' · ' + count(name) + (count(name) === 1 ? ' shop' : ' shops') : ''), { sticky: true, direction: 'top' });
+                        }
+                        layer.on('click', function (e) {
+                            // In the states view, or on another state: open it. On the open
+                            // state, let the map offer "Add a food shop here".
+                            if (mode === 'states' || name !== current) {
+                                L.DomEvent.stopPropagation(e);
+                                showState(name);
+                            }
+                        });
+                        if (count(name)) {
+                            var latlng = L.latLng(feature.properties.pin[0], feature.properties.pin[1]);
+                            var marker = L.marker(latlng, {
+                                title: name + ': ' + count(name) + (count(name) === 1 ? ' shop' : ' shops'),
+                                icon: L.divIcon({ className: 'state-pin-icon', html: '<span class="state-pin">' + count(name) + '</span>', iconSize: [36, 36], iconAnchor: [18, 18] }),
+                                riseOnHover: true,
+                            }).on('click', function () { showState(name); });
+                            pins.push({ name: name, latlng: latlng, marker: marker });
+                            pinLayer.addLayer(marker);
+                        }
+                    },
+                }).addTo(map);
+
+                var focusShop = shops.filter(function (shop) { return shop.id === options.focus; })[0];
+                if (focusShop && focusShop.state && stateBounds[focusShop.state]) {
+                    // /map?shop=12: that shop's state, zoomed in on its pin.
+                    showState(focusShop.state, { fit: false });
+                    map.setView(markers[focusShop.id].getLatLng(), 16);
+                    markers[focusShop.id].openPopup();
+                } else if (options.state && stateBounds[options.state]) {
+                    showState(options.state); // /map?state=Selangor
+                } else {
+                    showAll();
+                }
+            })
+            .catch(function () {
+                // No state borders: show every shop's pin, as a plain map.
+                mode = 'nearby';
+                backBelowZoom = -1;
+                Object.keys(markers).forEach(function (id) { shown.addLayer(markers[id]); });
+                bar.update();
+                if (options.focus && markers[options.focus]) {
+                    map.setView(markers[options.focus].getLatLng(), 16);
+                    markers[options.focus].openPopup();
+                }
+            });
 
         return map;
     }

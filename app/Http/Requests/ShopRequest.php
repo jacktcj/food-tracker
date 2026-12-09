@@ -3,6 +3,7 @@
 namespace App\Http\Requests;
 
 use App\Models\Shop;
+use App\Support\MalaysiaStates;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Str;
@@ -68,6 +69,18 @@ class ShopRequest extends FormRequest
 
                 // The same form sent again: it was already saved, and the controller says so.
                 if ($this->isMethod('post') && Shop::where('form_token', $this->input('form_token'))->exists()) {
+                    return;
+                }
+
+                // The chosen state must match where the pin is. Within ~1.5 km of a
+                // border is accepted: the borders are slightly simplified.
+                $lat = (float) $this->input('latitude');
+                $lng = (float) $this->input('longitude');
+                $pinState = MalaysiaStates::at($lat, $lng);
+                $chosen = $this->input('state');
+                if ($pinState !== null && $pinState !== $chosen && MalaysiaStates::distanceKm($chosen, $lat, $lng) > 1.5) {
+                    $validator->errors()->add('state', "The pin is in {$pinState}, but the state says {$chosen}. Choose {$pinState}, or move the pin.");
+
                     return;
                 }
 

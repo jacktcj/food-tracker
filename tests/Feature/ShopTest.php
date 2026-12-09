@@ -111,7 +111,7 @@ class ShopTest extends TestCase
     {
         // Kota Kinabalu, Sabah
         $this->actingAs(User::factory()->create())
-            ->post('/shops', $this->validShop(['latitude' => '5.9804', 'longitude' => '116.0735']))
+            ->post('/shops', $this->validShop(['latitude' => '5.9804', 'longitude' => '116.0735', 'state' => 'Sabah', 'area' => 'Kota Kinabalu']))
             ->assertRedirect('/dashboard');
 
         $this->assertSame(1, Shop::count());

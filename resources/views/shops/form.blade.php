@@ -98,7 +98,8 @@
                 <button type="button" class="btn btn-light btn-sm" data-locate>Use my location</button>
             </div>
 
-            <div class="map" data-bounds="{{ json_encode(App\Models\Shop::BOUNDS) }}"></div>
+            <div class="map" data-bounds="{{ json_encode(App\Models\Shop::BOUNDS) }}"
+                 data-outline="{{ asset('data/malaysia.geojson') }}"></div>
             <p class="coords" data-coords>Type the location, or <span class="mouse-only">click</span><span class="touch-only">tap</span> the map to drop a pin.</p>
             <ul class="search-results" data-results></ul>
             @if ($pinError = $errors->first('latitude') ?: $errors->first('longitude'))
