@@ -316,8 +316,8 @@ input:focus, textarea:focus, select:focus { outline: 2px solid var(--primary); o
 
     .tabbar {
         position: fixed; left: 0; right: 0; bottom: 0; z-index: 1100;
-        display: grid; grid-template-columns: repeat(5, 1fr);
-        padding: 0 4px env(safe-area-inset-bottom);
+        display: grid; grid-template-columns: repeat(3, 1fr);
+        padding: 0 8px env(safe-area-inset-bottom);
         background: rgba(255, 255, 255, .97); border-top: 1px solid var(--border);
         -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
     }
@@ -429,8 +429,9 @@ input:focus, textarea:focus, select:focus { outline: 2px solid var(--primary); o
 /* ---------- Account ---------- */
 .account .who a { color: inherit; text-decoration: none; }
 .account .who a:hover strong { color: var(--primary); text-decoration: underline; }
-.account-btn { padding-left: 8px; padding-right: 8px; }
-.account-btn.active { background: var(--primary-soft); color: var(--primary); border-color: #bfdbfe; }
+.account-btn, .saved-btn { padding-left: 8px; padding-right: 8px; }
+.account-btn.active, .saved-btn.active { background: var(--primary-soft); color: var(--primary); border-color: #bfdbfe; }
+.saved-btn { display: none; } /* phones only: the desktop menu has Wishlist */
 .account-grid { display: grid; grid-template-columns: minmax(0, 440px); }
 .panel-title { margin: 0 0 18px; font-size: 1.15rem; }
 .account-note { margin: 12px 0 0; }
@@ -535,6 +536,10 @@ input:focus, textarea:focus, select:focus { outline: 2px solid var(--primary); o
 .save-message.warn { color: #b45309; }
 
 /* Wishlist pages */
+.wishlist-head { flex-direction: row; flex-wrap: nowrap; align-items: flex-start; } /* the icon stays beside the title on phones */
+.new-folder-btn { flex: none; width: 44px; height: 44px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
+.new-folder-btn svg { color: var(--primary); }
+.new-folder-btn.active { background: var(--primary-soft); border-color: #bfdbfe; }
 .new-folder { margin-bottom: 20px; }
 .new-folder-row { display: flex; gap: 8px; }
 .new-folder-row input { margin: 0; min-width: 0; flex: 1; }
@@ -566,5 +571,9 @@ input:focus, textarea:focus, select:focus { outline: 2px solid var(--primary); o
 .pick-shops [data-pick-count] { font-weight: 500; opacity: .85; }
 
 @media (max-width: 700px) {
-    .account-btn { display: none; } /* Account is a tab on phones */
+    .saved-btn { display: inline-flex; }
+    .account { gap: 8px; }
+}
+@media (max-width: 359px) {
+    .topbar .brand span { display: none; } /* the smallest phones: room for the buttons */
 }

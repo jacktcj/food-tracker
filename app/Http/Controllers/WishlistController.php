@@ -13,19 +13,20 @@ use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 
 /**
- * Wishlist folders: each person's private, named lists of shops.
+ * Wishlist folders: named lists of shops. Everyone can see every folder;
+ * only the person who made a folder can change it (WishlistPolicy).
  */
 class WishlistController extends Controller
 {
-    /** All of your folders. */
-    public function index(Request $request): View
+    /** Everyone's folders, newest first: the same list for every user. */
+    public function index(): View
     {
-        $folders = $request->user()->wishlists()
-            ->withCount('shops')
-            ->with(['shops' => fn ($query) => $query->select('shops.id', 'shops.name')->limit(3)])
-            ->get();
-
-        return view('wishlists.index', ['folders' => $folders]);
+        return view('wishlists.index', [
+            'folders' => Wishlist::with(['user:id,name', 'shops' => fn ($query) => $query->select('shops.id', 'shops.name')->limit(3)])
+                ->withCount('shops')
+                ->orderByDesc('id')
+                ->get(),
+        ]);
     }
 
     /** One folder and its shops. */
@@ -34,7 +35,8 @@ class WishlistController extends Controller
         Gate::authorize('view', $wishlist);
 
         return view('wishlists.show', [
-            'wishlist' => $wishlist,
+            'wishlist' => $wishlist->load('user'),
+            'mine' => $request->user()->can('update', $wishlist),
             'shops' => $wishlist->shops()->with('user')->get(),
             'savedShopIds' => self::savedShopIds($request),
         ]);

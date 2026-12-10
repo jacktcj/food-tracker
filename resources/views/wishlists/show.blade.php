@@ -8,8 +8,9 @@
     <div class="page-head">
         <div>
             <h1>{{ $wishlist->name }}</h1>
-            <p>{{ $shops->count() }} {{ Str::plural('shop', $shops->count()) }} · only you can see this folder</p>
+            <p>{{ $shops->count() }} {{ Str::plural('shop', $shops->count()) }} · created by {{ $wishlist->user->name }}</p>
         </div>
+        @if ($mine)
         <div class="page-actions folder-actions">
             <a class="btn" href="{{ route('wishlists.add', $wishlist) }}">Add shops</a>
             <button type="button" class="btn btn-light" data-rename-toggle>Rename</button>
@@ -20,8 +21,10 @@
                 <button type="submit" class="btn btn-danger" data-busy="Deleting…">Delete folder</button>
             </form>
         </div>
+        @endif
     </div>
 
+    @if ($mine)
     <form method="POST" action="{{ route('wishlists.update', $wishlist) }}" class="panel rename-folder" data-rename-form
           @unless ($errors->has('name')) hidden @endunless>
         @csrf
@@ -33,22 +36,28 @@
         </div>
         @error('name') <p class="field-error">{{ $message }}</p> @enderror
     </form>
+    @endif
 
     @if ($shops->isEmpty())
         <div class="empty">
             <h2>Nothing saved here yet</h2>
-            <p>Pick shops for “{{ $wishlist->name }}”, or tap the bookmark on any shop to save it here.</p>
-            <a class="btn" href="{{ route('wishlists.add', $wishlist) }}">Add shops</a>
+            @if ($mine)
+                <p>Pick shops for “{{ $wishlist->name }}”, or tap the bookmark on any shop to save it here.</p>
+                <a class="btn" href="{{ route('wishlists.add', $wishlist) }}">Add shops</a>
+            @else
+                <p>{{ $wishlist->user->name }} hasn't put any shops in this folder yet.</p>
+            @endif
         </div>
     @else
         <div class="shop-grid">
             @foreach ($shops as $shop)
-                @include('shops.card', ['folder' => $wishlist])
+                @include('shops.card', ['folder' => $wishlist, 'removable' => $mine])
             @endforeach
         </div>
     @endif
 @endsection
 
+@if ($mine)
 @push('scripts')
     <script>
         document.querySelector('[data-rename-toggle]').addEventListener('click', function () {
@@ -58,3 +67,4 @@
         });
     </script>
 @endpush
+@endif

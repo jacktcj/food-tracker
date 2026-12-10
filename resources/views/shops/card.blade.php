@@ -48,14 +48,14 @@
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 4-6 2v14l6-2 6 2 6-2V4l-6 2-6-2Z"/><path d="M9 4v14"/><path d="M15 6v14"/></svg>
             Map
         </a>
-        @isset($folder)
-            {{-- In a wishlist folder: Remove takes it out of the folder. (Edit and Delete stay on the shop's page, so the two can't be mixed up.) --}}
+        @if (isset($folder) && ($removable ?? false))
+            {{-- In your own wishlist folder: Remove takes it out of the folder. (Edit and Delete stay on the shop's page, so the two can't be mixed up.) --}}
             <form method="POST" action="{{ route('wishlists.shops.destroy', [$folder, $shop]) }}" class="remove-from-folder">
                 @csrf
                 @method('DELETE')
                 <button type="submit" class="btn btn-light btn-sm" data-busy="Removing…" title="Remove from {{ $folder->name }}">Remove</button>
             </form>
-        @endisset
+        @endif
         @if (! isset($folder) && auth()->user()->can('update', $shop))
             <span class="owner-actions">
                 <a class="icon-btn" href="{{ route('shops.edit', $shop) }}" title="Edit" aria-label="Edit {{ $shop->name }}">

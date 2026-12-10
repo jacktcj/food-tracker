@@ -41,6 +41,15 @@ class MobileLayoutTest extends TestCase
             ->assertSee('<nav class="tabbar" aria-label="Main">', false)
             ->assertSee('class="page-actions hide-on-phone"', false);
 
+        // Three buttons on phones: Shops, Add, Map. Saved and Account are icons in the top bar.
+        $page = $this->actingAs($shop->user)->get('/dashboard')->getContent();
+        preg_match('~<nav class="tabbar".*?</nav>~s', $page, $tabbar);
+        $this->assertSame(3, substr_count($tabbar[0], '<a '));
+        $this->assertSame(['Shops', 'Add', 'Map'], array_values(array_filter(array_map('trim', explode("\n", strip_tags($tabbar[0]))))));
+        $this->actingAs($shop->user)->get('/wishlist')
+            ->assertSee('class="btn btn-light btn-sm saved-btn active"', false)
+            ->assertSee('class="btn btn-light btn-sm account-btn"', false);
+
         // Add / Edit swap the tab bar for a Save bar on phones.
         $this->actingAs($shop->user)->get('/shops/create')->assertSee('<body class="has-tabbar form-page">', false);
         $this->actingAs($shop->user)->get("/shops/{$shop->id}/edit")->assertSee('<body class="has-tabbar form-page">', false);

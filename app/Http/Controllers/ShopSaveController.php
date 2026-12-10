@@ -29,7 +29,7 @@ class ShopSaveController extends Controller
     }
 
     /**
-     * Change which of your folders the shop is in. "folders" lists the folders
+     * Change which of your own folders the shop is in. "folders" lists the folders
      * the form showed and "wishlists" the ones among them that should have the
      * shop; folders the form didn't show are left alone, so the pop-up sends
      * just the folder that was ticked or unticked, and two open tabs don't undo
@@ -72,8 +72,11 @@ class ShopSaveController extends Controller
         }
 
         if ($add->isEmpty() && $remove->isEmpty()) {
-            if ($ids('folders')->diff($mine)->isNotEmpty()) {
-                throw ValidationException::withMessages(['wishlists' => 'That folder no longer exists. It may have been deleted.']);
+            $notMine = $ids('folders')->diff($mine);
+            if ($notMine->isNotEmpty()) {
+                throw ValidationException::withMessages(['wishlists' => Wishlist::whereKey($notMine->values()->all())->exists()
+                    ? 'You can only save to your own folders.'
+                    : 'That folder no longer exists. It may have been deleted.']);
             }
             if ($current->isEmpty()) {
                 throw ValidationException::withMessages(['wishlists' => 'Tick a folder, or name a new one.']);

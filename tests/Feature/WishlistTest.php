@@ -23,26 +23,41 @@ class WishlistTest extends TestCase
 
     // ---------- Folders ----------
 
-    public function test_the_wishlist_page_shows_only_your_folders(): void
+    public function test_everyone_sees_the_same_list_of_folders_and_who_created_them(): void
     {
-        $me = User::factory()->create();
+        $jack = User::factory()->create(['name' => 'Jack']);
+        $ali = User::factory()->create(['name' => 'Ali']);
         $nasi = Shop::factory()->create(['name' => 'Nasi Kandar Pelita']);
-        $this->folder($me, 'Weekend makan', [$nasi]);
-        $this->folder($me, 'Penang trip');
-        $this->folder(User::factory()->create(), 'Someone else’s list');
+        $this->folder($jack, 'Weekend makan', [$nasi]);
+        $this->folder($ali, 'Supper list', [$nasi]);
+        $this->folder($ali, 'KL brunch'); // empty folders are listed too
 
-        $this->actingAs($me)->get('/wishlist')
-            ->assertOk()
-            ->assertSeeInOrder(['Penang trip', '0 shops', 'Weekend makan', '1 shop · Nasi Kandar Pelita'])
-            ->assertDontSee('Someone else’s list');
-
-        // A new account sees how to start.
-        $this->actingAs(User::factory()->create())->get('/wishlist')->assertSee('No folders yet');
+        // Newest first, one list, the same for everyone.
+        $list = [
+            'KL brunch', 'Created by Ali · 0 shops',
+            'Supper list', 'Created by Ali · 1 shop', 'Nasi Kandar Pelita',
+            'Weekend makan', 'Created by Jack · 1 shop', 'Nasi Kandar Pelita',
+        ];
+        foreach ([$jack, $ali, User::factory()->create()] as $viewer) {
+            $this->actingAs($viewer)->get('/wishlist')
+                ->assertOk()
+                ->assertSee('Everyone\'s folders of shops to try. Only the person who created a folder can change it.', false)
+                ->assertSeeInOrder($list);
+        }
     }
 
     public function test_creating_a_folder(): void
     {
         $me = User::factory()->create();
+        // The New folder box is folded behind the folder icon until asked for.
+        $this->actingAs($me)->get('/wishlist')
+            ->assertSee('No folders yet')
+            ->assertSee('aria-label="New folder"', false)
+            ->assertSee('data-new-folder-form hidden>', false);
+        $this->actingAs($me)->get('/wishlist?new=1')->assertSee('data-new-folder-form>', false);
+        $this->actingAs($me)->from('/wishlist')->followingRedirects()->post('/wishlist', ['name' => ''])
+            ->assertSee('Give the folder a name.')
+            ->assertSee('data-new-folder-form>', false);
 
         $response = $this->actingAs($me)->post('/wishlist', ['name' => '  Weekend    makan ']);
 
@@ -111,19 +126,38 @@ class WishlistTest extends TestCase
         $this->assertDatabaseCount('shop_wishlist', 0);
     }
 
-    public function test_other_peoples_folders_cannot_be_seen_or_changed(): void
+    public function test_other_peoples_folders_can_be_seen_but_not_changed(): void
     {
-        $shop = Shop::factory()->create();
-        $folder = $this->folder(User::factory()->create(), 'Private list', [$shop]);
+        $shop = Shop::factory()->create(['name' => 'Wong Ah Wah']);
+        $folder = $this->folder(User::factory()->create(['name' => 'Ali']), 'Supper list', [$shop]);
         $me = User::factory()->create();
 
-        $this->actingAs($me)->get("/wishlist/{$folder->id}")->assertNotFound();
-        $this->actingAs($me)->put("/wishlist/{$folder->id}", ['name' => 'Mine now'])->assertNotFound();
-        $this->actingAs($me)->delete("/wishlist/{$folder->id}")->assertNotFound();
-        $this->actingAs($me)->delete("/wishlist/{$folder->id}/shops/{$shop->id}")->assertNotFound();
+        $this->actingAs($me)->get("/wishlist/{$folder->id}")
+            ->assertOk()
+            ->assertSee('Supper list')
+            ->assertSee('1 shop · created by Ali')
+            ->assertSee('Wong Ah Wah')
+            ->assertSee('data-save data-shop="'.$shop->id.'"', false) // you can still save its shops to your own folders
+            ->assertDontSee('Add shops')
+            ->assertDontSee('Rename')
+            ->assertDontSee('Delete folder')
+            ->assertDontSee('remove-from-folder');
 
-        $this->assertSame('Private list', $folder->fresh()->name);
+        $this->actingAs($me)->get("/wishlist/{$folder->id}/add")->assertForbidden();
+        $this->actingAs($me)->put("/wishlist/{$folder->id}", ['name' => 'Mine now'])->assertForbidden();
+        $this->actingAs($me)->delete("/wishlist/{$folder->id}")->assertForbidden();
+        $this->actingAs($me)->put("/wishlist/{$folder->id}/shops", ['listed' => (string) $shop->id])->assertForbidden();
+        $this->actingAs($me)->delete("/wishlist/{$folder->id}/shops/{$shop->id}")->assertForbidden();
+
+        $this->assertSame('Supper list', $folder->fresh()->name);
         $this->assertSame(1, $folder->shops()->count());
+
+        // Its owner gets the controls.
+        $this->actingAs($folder->user)->get("/wishlist/{$folder->id}")
+            ->assertSee('1 shop · created by Ali')
+            ->assertSee('Add shops')
+            ->assertSee('Rename')
+            ->assertSee('remove-from-folder');
     }
 
     public function test_a_folder_that_was_deleted_says_so(): void
@@ -144,7 +178,7 @@ class WishlistTest extends TestCase
 
         $this->actingAs($me)->get("/wishlist/{$folder->id}")
             ->assertOk()
-            ->assertSee('2 shops · only you can see this folder')
+            ->assertSee('2 shops · created by '.$me->name)
             ->assertSeeInOrder(['Newer Shop', 'Older Shop'])
             ->assertSee('href="'.route('wishlists.add', $folder).'"', false)
             ->assertSee('action="'.route('wishlists.shops.destroy', [$folder, $older]).'"', false)
@@ -231,7 +265,7 @@ class WishlistTest extends TestCase
         $this->assertEqualsCanonicalizing([$listed->id, $savedElsewhere->id], $folder->shops()->pluck('shops.id')->all());
     }
 
-    public function test_the_picker_skips_shops_deleted_meanwhile_and_keeps_folders_private(): void
+    public function test_the_picker_skips_shops_deleted_meanwhile_and_is_only_for_the_owner(): void
     {
         $me = User::factory()->create();
         $shop = Shop::factory()->create();
@@ -244,8 +278,8 @@ class WishlistTest extends TestCase
             ->assertSessionHas('status', 'Added 1 shop to Weekend makan.');
 
         $stranger = User::factory()->create();
-        $this->actingAs($stranger)->get("/wishlist/{$folder->id}/add")->assertNotFound();
-        $this->actingAs($stranger)->put("/wishlist/{$folder->id}/shops", ['listed' => (string) $shop->id])->assertNotFound();
+        $this->actingAs($stranger)->get("/wishlist/{$folder->id}/add")->assertForbidden();
+        $this->actingAs($stranger)->put("/wishlist/{$folder->id}/shops", ['listed' => (string) $shop->id])->assertForbidden();
         $this->assertSame(1, $folder->shops()->count());
     }
 
@@ -352,17 +386,30 @@ class WishlistTest extends TestCase
         $this->assertEqualsCanonicalizing(['Penang trip', 'Weekend makan'], $shop->wishlists()->pluck('name')->all());
     }
 
-    public function test_someone_elses_folder_cannot_be_used(): void
+    public function test_shops_can_only_be_saved_to_your_own_folders(): void
     {
         $shop = Shop::factory()->create();
         $theirs = $this->folder(User::factory()->create(), 'Not mine');
+        $me = User::factory()->create();
 
-        $this->actingAs(User::factory()->create())
+        $this->actingAs($me)
             ->putJson("/shops/{$shop->id}/save", ['folders' => [$theirs->id], 'wishlists' => [$theirs->id]])
             ->assertUnprocessable()
-            ->assertJsonValidationErrors(['wishlists' => 'That folder no longer exists. It may have been deleted.']);
-
+            ->assertJsonValidationErrors(['wishlists' => 'You can only save to your own folders.']);
         $this->assertSame(0, $theirs->shops()->count());
+
+        // The pop-up lists only your folders.
+        $this->actingAs($me)->getJson("/shops/{$shop->id}/save")->assertExactJson([
+            'shop' => ['id' => $shop->id, 'name' => $shop->name],
+            'folders' => [],
+        ]);
+
+        $gone = $this->folder($me, 'Gone soon');
+        $goneId = $gone->id;
+        $gone->delete();
+        $this->actingAs($me)
+            ->putJson("/shops/{$shop->id}/save", ['folders' => [$goneId], 'wishlists' => [$goneId]])
+            ->assertJsonValidationErrors(['wishlists' => 'That folder no longer exists. It may have been deleted.']);
     }
 
     public function test_a_full_folder_takes_no_more(): void

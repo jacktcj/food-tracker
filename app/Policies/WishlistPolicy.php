@@ -4,31 +4,25 @@ namespace App\Policies;
 
 use App\Models\User;
 use App\Models\Wishlist;
-use Illuminate\Auth\Access\Response;
 
 /**
- * Wishlist folders are private: only their owner can see or change them. To
- * anyone else a folder simply doesn't exist (404, not 403).
+ * Wishlist folders are shared like shops: everyone signed in can see every
+ * folder, and only the person who made a folder can change or delete it.
  */
 class WishlistPolicy
 {
-    public function view(User $user, Wishlist $wishlist): Response
+    public function view(User $user, Wishlist $wishlist): bool
     {
-        return $this->own($user, $wishlist);
+        return true;
     }
 
-    public function update(User $user, Wishlist $wishlist): Response
+    public function update(User $user, Wishlist $wishlist): bool
     {
-        return $this->own($user, $wishlist);
+        return $user->id === $wishlist->user_id;
     }
 
-    public function delete(User $user, Wishlist $wishlist): Response
+    public function delete(User $user, Wishlist $wishlist): bool
     {
-        return $this->own($user, $wishlist);
-    }
-
-    private function own(User $user, Wishlist $wishlist): Response
-    {
-        return $user->id === $wishlist->user_id ? Response::allow() : Response::denyAsNotFound();
+        return $user->id === $wishlist->user_id;
     }
 }
