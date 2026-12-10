@@ -25,6 +25,7 @@
                 Directions
             </a>
             <a class="btn btn-light" href="{{ route('map', ['shop' => $shop->id]) }}">View on map</a>
+            @include('wishlists.save-button', ['saved' => $saved, 'label' => true])
             @can('update', $shop)
                 <span class="owner-actions">
                     <a class="btn btn-light" href="{{ route('shops.edit', $shop) }}">Edit</a>

@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 
 #[Fillable(['name', 'description', 'address', 'state', 'area', 'link', 'latitude', 'longitude'])]
 class Shop extends Model
@@ -214,6 +215,16 @@ class Shop extends Model
         $host = preg_replace('/^www\./', '', strtolower((string) parse_url($this->link, PHP_URL_HOST)));
 
         return GoogleMapsLink::isGoogle($this->link) ? 'Google Maps' : ($host !== '' ? $host : 'Link');
+    }
+
+    /**
+     * The wishlist folders this shop has been saved in (everyone's: filter by user).
+     *
+     * @return BelongsToMany<Wishlist, $this>
+     */
+    public function wishlists(): BelongsToMany
+    {
+        return $this->belongsToMany(Wishlist::class)->withTimestamps();
     }
 
     /**

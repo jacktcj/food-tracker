@@ -25,6 +25,7 @@ class ShopController extends Controller
             'shops' => $shops,
             'groups' => $this->groupByPlace($shops),
             'myCount' => $shops->where('user_id', $request->user()->id)->count(),
+            'savedShopIds' => WishlistController::savedShopIds($request),
         ]);
     }
 
@@ -84,6 +85,7 @@ class ShopController extends Controller
      */
     public function map(Request $request): View
     {
+        $saved = WishlistController::savedShopIds($request);
         $shops = Shop::with('user')->get()->map(fn (Shop $shop) => [
             'id' => $shop->id,
             'name' => $shop->name,
@@ -101,6 +103,8 @@ class ShopController extends Controller
             'by' => $shop->user->name,
             'editUrl' => $request->user()->can('update', $shop) ? route('shops.edit', $shop) : null,
             'detailUrl' => route('shops.show', $shop),
+            'saveUrl' => route('shops.save', $shop),
+            'saved' => isset($saved[$shop->id]),
         ]);
 
         // /map?state=Selangor zooms to that state's shops.
@@ -116,9 +120,12 @@ class ShopController extends Controller
     /**
      * A shop's own page: everything about it, with its links clickable.
      */
-    public function show(Shop $shop): View
+    public function show(Request $request, Shop $shop): View
     {
-        return view('shops.show', ['shop' => $shop->load('user')]);
+        return view('shops.show', [
+            'shop' => $shop->load('user'),
+            'saved' => $shop->wishlists()->where('wishlists.user_id', $request->user()->id)->exists(),
+        ]);
     }
 
     public function create(Request $request): View

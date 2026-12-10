@@ -5,6 +5,7 @@
     <header class="shop-head">
         <h4><a class="shop-title-link" href="{{ route('shops.show', $shop) }}">{{ $shop->name }}</a></h4>
         <span class="distance" hidden></span>
+        @include('wishlists.save-button', ['saved' => isset($savedShopIds[$shop->id])])
     </header>
 
     {{-- The address opens Google Maps: the shop's own Google Maps link if it has one, else the pin. --}}
@@ -47,7 +48,15 @@
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 4-6 2v14l6-2 6 2 6-2V4l-6 2-6-2Z"/><path d="M9 4v14"/><path d="M15 6v14"/></svg>
             Map
         </a>
-        @can('update', $shop)
+        @isset($folder)
+            {{-- In a wishlist folder: Remove takes it out of the folder. (Edit and Delete stay on the shop's page, so the two can't be mixed up.) --}}
+            <form method="POST" action="{{ route('wishlists.shops.destroy', [$folder, $shop]) }}" class="remove-from-folder">
+                @csrf
+                @method('DELETE')
+                <button type="submit" class="btn btn-light btn-sm" data-busy="Removing…" title="Remove from {{ $folder->name }}">Remove</button>
+            </form>
+        @endisset
+        @if (! isset($folder) && auth()->user()->can('update', $shop))
             <span class="owner-actions">
                 <a class="icon-btn" href="{{ route('shops.edit', $shop) }}" title="Edit" aria-label="Edit {{ $shop->name }}">
                     <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
@@ -60,6 +69,6 @@
                     </button>
                 </form>
             </span>
-        @endcan
+        @endif
     </div>
 </article>

@@ -105,4 +105,31 @@ class ShopPageTest extends TestCase
         );
         $this->assertSame('', (string) Linkify::html(null));
     }
+
+    public function test_links_end_where_the_address_ends_even_without_a_space(): void
+    {
+        $link = fn (string $url, ?string $href = null) => '<a href="'.e($href ?? $url).'" target="_blank" rel="noopener nofollow ugc">'.e($url).'</a>';
+        $html = fn (string $text) => (string) Linkify::html($text);
+
+        // Chinese text, emoji, "…" and curly quotes right after an address aren't part of it.
+        $this->assertSame($link('https://xhslink.com/o/2gW4qubmfws').'复制本条信息', $html('https://xhslink.com/o/2gW4qubmfws复制本条信息'));
+        $this->assertSame($link('https://a.com/x').'😍✨', $html('https://a.com/x😍✨'));
+        $this->assertSame('more at '.$link('https://a.com/o/x').'… later', $html('more at https://a.com/o/x… later'));
+        $this->assertSame('Menu “'.$link('https://a.com/menu').'” here', $html('Menu “https://a.com/menu” here'));
+
+        // An address right after Chinese text or an emoji is still found.
+        $this->assertSame('链接：'.$link('https://a.com/x').'好吃', $html('链接：https://a.com/x好吃'));
+        $this->assertSame('官网'.$link('www.abc.com', 'https://www.abc.com').' 看看', $html('官网www.abc.com 看看'));
+        $this->assertSame('❤️'.$link('https://a.com/love'), $html('❤️https://a.com/love'));
+        $this->assertSame('awww.so cute', $html('awww.so cute'));
+
+        // Brackets that belong to the address stay; ones around it don't.
+        $this->assertSame($link('https://en.wikipedia.org/wiki/Laksa_(dish)'), $html('https://en.wikipedia.org/wiki/Laksa_(dish)'));
+        $this->assertSame('(see '.$link('https://en.wikipedia.org/wiki/Laksa_(dish)').')', $html('(see https://en.wikipedia.org/wiki/Laksa_(dish))'));
+        $this->assertSame('**'.$link('https://a.com/bold').'**', $html('**https://a.com/bold**'));
+
+        // Just "http://" isn't a link.
+        $this->assertSame('http://', $html('http://'));
+        $this->assertSame('https://.', $html('https://.'));
+    }
 }

@@ -7,6 +7,7 @@
     <title>@yield('title') · {{ config('app.name') }}</title>
     <link rel="stylesheet" href="{{ asset('css/app.css') }}">
     <script src="{{ asset('js/forms.js') }}" defer></script>
+    <script src="{{ asset('js/cards.js') }}" defer></script>
     @stack('head')
 </head>
 <body class="has-tabbar @yield('body_class')">
@@ -17,8 +18,9 @@
                 <span>Food Nearby</span>
             </a>
             <nav class="nav">
-                <a href="{{ route('dashboard') }}" @class(['active' => request()->routeIs('dashboard', 'shops.*')])>Dashboard</a>
+                <a href="{{ route('dashboard') }}" @class(['active' => request()->routeIs('dashboard', 'shops.show', 'shops.create', 'shops.edit')])>Dashboard</a>
                 <a href="{{ route('map') }}" @class(['active' => request()->routeIs('map')])>Map</a>
+                <a href="{{ route('wishlists.index') }}" @class(['active' => request()->routeIs('wishlists.*', 'shops.save')])>Wishlist</a>
             </nav>
             <div class="account">
                 <span class="who">Signed in as <a href="{{ route('account') }}"><strong>{{ auth()->user()->name }}</strong></a></span>
@@ -35,17 +37,25 @@
 
     {{-- Phones: tabs at the bottom, where the thumb reaches (replaces the top links). --}}
     <nav class="tabbar" aria-label="Main">
-        <a href="{{ route('dashboard') }}" @class(['active' => request()->routeIs('dashboard', 'shops.edit')])>
+        <a href="{{ route('dashboard') }}" @class(['active' => request()->routeIs('dashboard', 'shops.show', 'shops.edit')])>
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1Z"/></svg>
             <span>Shops</span>
-        </a>
-        <a class="tab-add" href="{{ route('shops.create') }}" @class(['active' => request()->routeIs('shops.create')])>
-            <span class="plus"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></span>
-            <span>Add</span>
         </a>
         <a href="{{ route('map') }}" @class(['active' => request()->routeIs('map')])>
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 4-6 2v14l6-2 6 2 6-2V4l-6 2-6-2Z"/><path d="M9 4v14"/><path d="M15 6v14"/></svg>
             <span>Map</span>
+        </a>
+        <a href="{{ route('shops.create') }}" @class(['tab-add', 'active' => request()->routeIs('shops.create')])>
+            <span class="plus"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></span>
+            <span>Add</span>
+        </a>
+        <a href="{{ route('wishlists.index') }}" @class(['active' => request()->routeIs('wishlists.*', 'shops.save')])>
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4.5L5 21V4a1 1 0 0 1 1-1Z"/></svg>
+            <span>Saved</span>
+        </a>
+        <a href="{{ route('account') }}" @class(['active' => request()->routeIs('account')])>
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>
+            <span>Account</span>
         </a>
     </nav>
 
@@ -77,6 +87,24 @@
         </div>
     </dialog>
     <script src="{{ asset('js/directions.js') }}" defer></script>
+
+    {{-- "Save to wishlist" pop-up: tick folders, or make a new one (public/js/save.js). --}}
+    <dialog class="sheet save-sheet" id="save-sheet" aria-labelledby="save-title">
+        <div class="sheet-inner">
+            <p class="sheet-label">Save to wishlist</p>
+            {{-- Focus starts on the title, not the New folder box, so phones don't pop up the keyboard. --}}
+            <h2 id="save-title" data-save-name tabindex="-1" autofocus></h2>
+            <div class="save-folders" data-save-folders aria-live="polite"></div>
+            <form class="save-new" data-save-new>
+                <label for="save-new-name" class="sr-only">New folder name</label>
+                <input id="save-new-name" type="text" maxlength="50" placeholder="New folder, e.g. Weekend makan" autocomplete="off">
+                <button type="submit" class="btn btn-light">Create</button>
+            </form>
+            <p class="save-message" data-save-message role="status"></p>
+            <button type="button" class="btn btn-block" data-save-close>Done</button>
+        </div>
+    </dialog>
+    <script src="{{ asset('js/save.js') }}" defer></script>
 
     @stack('scripts')
 </body>

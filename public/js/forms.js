@@ -8,6 +8,9 @@
 (function () {
     'use strict';
 
+    // iPhones only show :active (press) styles when the page listens for touches.
+    document.addEventListener('touchstart', function () {}, { passive: true });
+
     function buttons(form) {
         return form.querySelectorAll('button[type=submit]');
     }

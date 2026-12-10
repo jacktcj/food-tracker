@@ -122,7 +122,7 @@
                 });
 
                 var filtering = words.length > 0 || state !== '';
-                markLongDescriptions();
+                document.dispatchEvent(new Event('cards:shown')); // "Show more" where needed (public/js/cards.js)
                 summary.hidden = !filtering;
                 summary.textContent = 'Showing ' + shown + ' of ' + shops(total) + '.';
                 noResults.hidden = shown > 0;
@@ -139,25 +139,6 @@
             if (Array.prototype.some.call(stateFilter.options, function (o) { return o.value === params.get('state'); })) {
                 stateFilter.value = params.get('state');
             }
-
-            // ---- "Show more" on descriptions longer than three lines ----
-
-            function markLongDescriptions() {
-                groupsEl.querySelectorAll('.shop-card .desc:not(.open)').forEach(function (desc) {
-                    if (desc.offsetParent === null) return; // hidden: check again when shown
-                    desc.nextElementSibling.hidden = desc.scrollHeight <= desc.clientHeight + 1;
-                });
-            }
-            groupsEl.addEventListener('click', function (e) {
-                var more = e.target.closest('.more');
-                if (!more) return;
-                var desc = more.previousElementSibling;
-                var open = desc.classList.toggle('open');
-                more.textContent = open ? 'Show less' : 'Show more';
-            });
-            markLongDescriptions();
-            window.addEventListener('resize', markLongDescriptions);
-            groupsEl.addEventListener('toggle', markLongDescriptions, true);
 
             search.addEventListener('input', applyFilters);
             stateFilter.addEventListener('change', applyFilters);

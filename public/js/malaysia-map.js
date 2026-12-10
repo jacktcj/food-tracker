@@ -206,6 +206,17 @@
             links.append(directions);
         }
         if (shop.detailUrl) links.append(link('Details', shop.detailUrl));
+        if (shop.saveUrl) {
+            // Opens the "Save to wishlist" pop-up (public/js/save.js).
+            var save = link('', shop.saveUrl);
+            save.append(h('span', 'save-text', shop.saved ? 'Saved' : 'Save'));
+            save.classList.toggle('saved', !!shop.saved);
+            save.dataset.save = '';
+            save.dataset.shop = shop.id;
+            save.dataset.name = shop.name;
+            save.dataset.url = shop.saveUrl;
+            links.append(save);
+        }
         if (shop.editUrl) links.append(link('Edit', shop.editUrl));
         box.append(links);
         return box;

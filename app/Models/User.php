@@ -37,4 +37,14 @@ class User extends Authenticatable
     {
         return $this->hasMany(Shop::class);
     }
+
+    /**
+     * This user's wishlist folders, A to Z.
+     *
+     * @return HasMany<Wishlist, $this>
+     */
+    public function wishlists(): HasMany
+    {
+        return $this->hasMany(Wishlist::class)->orderBy('name');
+    }
 }
