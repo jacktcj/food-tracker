@@ -3,7 +3,7 @@
          data-lat="{{ $shop->latitude }}" data-lng="{{ $shop->longitude }}"
          data-search="{{ mb_strtolower(implode(' ', [$shop->name, $shop->description, $shop->address, $shop->area, $shop->state, $shop->user->name])) }}">
     <header class="shop-head">
-        <h4>{{ $shop->name }}</h4>
+        <h4><a class="shop-title-link" href="{{ route('shops.show', $shop) }}">{{ $shop->name }}</a></h4>
         <span class="distance" hidden></span>
     </header>
 
@@ -15,7 +15,8 @@
     </a>
 
     @if ($shop->description)
-        <p class="desc">{{ $shop->description }}</p>
+        {{-- Web addresses in the description are clickable (they sit above the card's own link). --}}
+        <p class="desc">{{ App\Support\Linkify::html($shop->description) }}</p>
         <button type="button" class="more" hidden>Show more</button>
     @endif
 
@@ -26,7 +27,14 @@
         </a>
     @endif
 
-    <div class="meta">Added by {{ $shop->user->name }} · {{ $shop->created_at->diffForHumans() }}</div>
+    <div class="meta">
+        <span>Added by {{ $shop->user->name }} · {{ $shop->created_at->diffForHumans() }}</span>
+        {{-- A cue that the card opens the shop's page (the card itself is the link). --}}
+        <span class="details-cue" aria-hidden="true">
+            View details
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg>
+        </span>
+    </div>
 
     <div class="actions">
         {{-- Opens the "Waze or Google Maps?" pop-up; without JavaScript it's a Google Maps link. --}}

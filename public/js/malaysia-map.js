@@ -175,7 +175,9 @@
 
     function shopPopup(shop) {
         var box = h('div', 'popup');
-        box.append(h('strong', null, shop.name));
+        var title = h('strong');
+        title.append(shop.detailUrl ? link(shop.name, shop.detailUrl) : document.createTextNode(shop.name));
+        box.append(title);
 
         // The address opens Google Maps (the shop's own link, or the pin).
         var address = isWebLink(shop.mapsUrl) ? link(shop.address + ' ↗', shop.mapsUrl, true) : h('p', null, shop.address);
@@ -203,6 +205,7 @@
             directions.dataset.gmaps = shop.directionsUrl;
             links.append(directions);
         }
+        if (shop.detailUrl) links.append(link('Details', shop.detailUrl));
         if (shop.editUrl) links.append(link('Edit', shop.editUrl));
         box.append(links);
         return box;
@@ -235,6 +238,18 @@
         });
 
         var bar = stateBar(el);
+
+        // Pop-ups must open clear of the bar at the top of the map, or its buttons
+        // cover the pop-up (and its links can't be tapped).
+        function popupsClearOfBar() {
+            var padding = L.point(12, bar.height() + 8);
+            Object.keys(markers).forEach(function (id) {
+                markers[id].getPopup().options.autoPanPaddingTopLeft = padding;
+            });
+        }
+        popupsClearOfBar();
+        window.addEventListener('resize', popupsClearOfBar);
+
         var mode = null;          // 'states', 'state' or 'nearby'
         var current = null;       // the open state
         var backBelowZoom = null; // zooming out past this goes back to all states
@@ -457,6 +472,7 @@
                     },
                 }).addTo(map);
 
+                popupsClearOfBar(); // the bar has its state buttons now
                 var focusShop = shops.filter(function (shop) { return shop.id === options.focus; })[0];
                 if (focusShop && focusShop.state && stateBounds[focusShop.state]) {
                     // /map?shop=12: that shop's state, zoomed in on its pin.
@@ -952,5 +968,16 @@
         };
     }
 
-    window.MalaysiaMap = { overview: overview, picker: picker };
+    // ---------- single: one shop's pin, on its own page ----------
+
+    function single(el, shop) {
+        if (!window.L) return mapUnavailable(el);
+        var map = baseMap(el, { dragging: !TOUCH });
+        if (TOUCH) twoFingerHint(el);
+        L.marker([shop.lat, shop.lng], { title: shop.name }).addTo(map);
+        map.setView([shop.lat, shop.lng], 16);
+        return map;
+    }
+
+    window.MalaysiaMap = { overview: overview, picker: picker, single: single };
 })();

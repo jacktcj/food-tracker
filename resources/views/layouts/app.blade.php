@@ -21,7 +21,10 @@
                 <a href="{{ route('map') }}" @class(['active' => request()->routeIs('map')])>Map</a>
             </nav>
             <div class="account">
-                <span class="who">Signed in as <strong>{{ auth()->user()->name }}</strong></span>
+                <span class="who">Signed in as <a href="{{ route('account') }}"><strong>{{ auth()->user()->name }}</strong></a></span>
+                <a href="{{ route('account') }}" @class(['btn btn-light btn-sm account-btn', 'active' => request()->routeIs('account')]) title="Account" aria-label="Account and password">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>
+                </a>
                 <form method="POST" action="{{ route('logout') }}">
                     @csrf
                     <button type="submit" class="btn btn-light btn-sm" data-busy="Logging out…">Log out</button>

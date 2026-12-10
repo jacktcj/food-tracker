@@ -100,6 +100,7 @@ class ShopController extends Controller
             'otherLinkLabel' => $shop->otherLink() !== null ? $shop->linkLabel() : null,
             'by' => $shop->user->name,
             'editUrl' => $request->user()->can('update', $shop) ? route('shops.edit', $shop) : null,
+            'detailUrl' => route('shops.show', $shop),
         ]);
 
         // /map?state=Selangor zooms to that state's shops.
@@ -110,6 +111,14 @@ class ShopController extends Controller
             'focus' => $request->integer('shop') ?: null,
             'state' => $state,
         ]);
+    }
+
+    /**
+     * A shop's own page: everything about it, with its links clickable.
+     */
+    public function show(Shop $shop): View
+    {
+        return view('shops.show', ['shop' => $shop->load('user')]);
     }
 
     public function create(Request $request): View
