@@ -36,8 +36,19 @@
             <div @class(['has-error' => $errors->has('description')])>
                 <label for="description">Description <span class="optional">(optional)</span></label>
                 <textarea id="description" name="description" maxlength="1000"
-                          placeholder="What's good here? Best dish, price range, opening hours…">{{ old('description', $shop->description) }}</textarea>
+                          placeholder="What's good here? Best dish, price range…">{{ old('description', $shop->description) }}</textarea>
                 @error('description') <p class="field-error">{{ $message }}</p> @enderror
+            </div>
+
+            <div @class(['has-error' => $errors->has('opening_hours')])>
+                <label for="opening_hours">Opening hours <span class="optional">(optional)</span></label>
+                <textarea id="opening_hours" name="opening_hours" maxlength="500" rows="3"
+                          placeholder="e.g. Daily 8am – 10pm, closed Tuesday">{{ old('opening_hours', $shop->opening_hours) }}</textarea>
+                @error('opening_hours')
+                    <p class="field-error">{{ $message }}</p>
+                @else
+                    <p class="hint">Fills in when the text you paste above has the hours.</p>
+                @enderror
             </div>
 
             <div @class(['has-error' => $errors->has('address')])>
@@ -133,6 +144,7 @@
                 LinkImport.connect(linkBox, picker, {
                     name: document.getElementById('name'),
                     description: document.getElementById('description'),
+                    hours: document.getElementById('opening_hours'),
                     link: document.getElementById('link'),
                 });
             }

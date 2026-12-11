@@ -15,6 +15,13 @@
         <svg class="ext" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6"/><path d="M20 4 10 14"/><path d="M19 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5"/></svg>
     </a>
 
+    @if ($shop->opening_hours)
+        <p class="shop-hours" title="Opening hours">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+            <span><span class="sr-only">Opening hours: </span>{{ $shop->opening_hours }}</span>
+        </p>
+    @endif
+
     @if ($shop->description)
         {{-- Web addresses in the description are clickable (they sit above the card's own link). --}}
         <p class="desc">{{ App\Support\Linkify::html($shop->description) }}</p>
@@ -61,7 +68,7 @@
                 <a class="icon-btn" href="{{ route('shops.edit', $shop) }}" title="Edit" aria-label="Edit {{ $shop->name }}">
                     <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
                 </a>
-                <form method="POST" action="{{ route('shops.destroy', $shop) }}" onsubmit="return confirm('Delete this shop?')">
+                <form method="POST" action="{{ route('shops.destroy', $shop) }}" onsubmit="return confirm('Delete this shop for everyone?')">
                     @csrf
                     @method('DELETE')
                     <button type="submit" class="icon-btn danger" title="Delete" aria-label="Delete {{ $shop->name }}" data-busy="…">

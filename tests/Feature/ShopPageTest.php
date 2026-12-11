@@ -34,7 +34,7 @@ class ShopPageTest extends TestCase
             ->assertSee('<strong>rednote.com</strong>', false)
             ->assertSee('data-waze="https://waze.com/ul?ll=3.0294601,101.7421909&amp;navigate=yes"', false)
             ->assertSee('href="'.route('map', ['shop' => $shop->id]).'"', false)
-            ->assertDontSee('/shops/'.$shop->id.'/edit'); // not the visitor's shop
+            ->assertSee('/shops/'.$shop->id.'/edit'); // anyone can edit any shop
 
         $this->actingAs($shop->user)->get("/shops/{$shop->id}")
             ->assertSee('/shops/'.$shop->id.'/edit')

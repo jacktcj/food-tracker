@@ -88,9 +88,10 @@ class ErrorHandlingTest extends TestCase
     {
         $this->get('/no-such-page')->assertNotFound()->assertSee('Page not found');
 
-        $shop = Shop::factory()->create();
+        // Someone else's wishlist folder can't be changed.
+        $folder = \App\Models\Wishlist::factory()->create();
         $this->actingAs(User::factory()->create())
-            ->get("/shops/{$shop->id}/edit")
+            ->get("/wishlist/{$folder->id}/add")
             ->assertForbidden()
             ->assertSee('Not allowed');
     }

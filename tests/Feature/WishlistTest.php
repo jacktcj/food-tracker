@@ -754,13 +754,12 @@ X: y"])->assertRedirect(route('shops.show', $shop));
         $this->assertEquals(3.1189, $pins[$aki->id]['lat']);
         $this->assertTrue($pins[$aki->id]['saved']);
         $this->assertSame(route('shops.save', $aki), $pins[$aki->id]['saveUrl']);
-        $this->assertSame(route('shops.edit', $aki), $pins[$aki->id]['editUrl']); // my shop
-        $this->assertNull($pins[$wong->id]['editUrl']);
+        $this->assertSame(route('shops.edit', $aki), $pins[$aki->id]['editUrl']);
+        $this->assertSame(route('shops.edit', $wong), $pins[$wong->id]['editUrl']); // anyone can edit any shop
 
         // Someone else sees the same pins, with their own saved state.
         $pins = collect($this->actingAs(User::factory()->create())->get("/wishlist/{$folder->id}")->viewData('pins'))->keyBy('id');
         $this->assertFalse($pins[$aki->id]['saved']);
-        $this->assertNull($pins[$aki->id]['editUrl']);
 
         // No shops, no map.
         $empty = $this->folder($me, 'Empty');

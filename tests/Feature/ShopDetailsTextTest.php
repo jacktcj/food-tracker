@@ -23,6 +23,7 @@ class ShopDetailsTextTest extends TestCase
             'state' => 'Selangor',
             'area' => 'Seri Kembangan',
             'description' => "New food court in KL Balakong!\n\nFound us! We're facing the outdoors, don't miss us out 🤣🤣\nChicken pot for lunch or dinner... it's absolutely yummy‼️‼️\n\nWaiting for you guys\n《Xiao You Chicken Pot》 at Century Street Food",
+            'hours' => null,
         ], ShopDetailsText::parse(self::POST));
     }
 
@@ -32,11 +33,13 @@ class ShopDetailsTextTest extends TestCase
         $this->assertSame('黄亚华小食店', $chinese['name']);
         $this->assertSame('1, Jalan Alor, Bukit Bintang, 50200 Kuala Lumpur', $chinese['address']);
         $this->assertSame(['Kuala Lumpur', null], [$chinese['state'], $chinese['area']]); // the area comes from the map
-        $this->assertSame("烤鸡翅真的绝了\nHours: 5pm–4am\nPrice: RM30\nPhone: 03-2144 2463", $chinese['description']);
+        $this->assertSame("烤鸡翅真的绝了\nPrice: RM30\nPhone: 03-2144 2463", $chinese['description']);
+        $this->assertSame('5pm–4am', $chinese['hours']);
 
         $malay = ShopDetailsText::parse("Kedai: Restoran Rebung\nAlamat: 5, Jalan Kemuja, Bangsar, 59000 Kuala Lumpur\nWaktu operasi: 8am - 10pm");
         $this->assertSame(['Restoran Rebung', '5, Jalan Kemuja, Bangsar, 59000 Kuala Lumpur'], [$malay['name'], $malay['address']]);
-        $this->assertSame('Hours: 8am - 10pm', $malay['description']);
+        $this->assertSame('8am - 10pm', $malay['hours']);
+        $this->assertNull($malay['description']);
     }
 
     public function test_an_address_over_several_lines_or_without_a_label(): void
@@ -55,7 +58,7 @@ class ShopDetailsTextTest extends TestCase
     public function test_text_without_details_gives_nothing(): void
     {
         $this->assertSame(
-            ['name' => null, 'address' => null, 'state' => null, 'area' => null, 'description' => null],
+            ['name' => null, 'address' => null, 'state' => null, 'area' => null, 'description' => null, 'hours' => null],
             ShopDetailsText::parse('https://www.rednote.com/en/discovery/item/6aa8e0a0000000000d0292e7'),
         );
     }
@@ -107,5 +110,30 @@ class ShopDetailsTextTest extends TestCase
 
         $this->paste('Love this place so much, will come again!')->assertStatus(422)
             ->assertJson(['message' => 'Couldn’t find the shop’s name or address in that text. Fill them in below, or paste text with a line like “📍 Address: …”.']);
+    }
+
+    public function test_opening_hours_get_their_own_field(): void
+    {
+        // Under a heading, over several lines.
+        $post = ShopDetailsText::parse("🕐 Opening hours:\nMon – Fri 10am – 10pm\nSat – Sun 9am – 11pm\nClosed on Tuesdays\nGreat laksa here.");
+        $this->assertSame("Mon – Fri 10am – 10pm\nSat – Sun 9am – 11pm\nClosed on Tuesdays", $post['hours']);
+        $this->assertSame('Great laksa here.', $post['description']);
+
+        // Copied from Google Maps: day and hours on one line (desktop) or two (phone), with its narrow spaces.
+        $desktop = ShopDetailsText::parse("Monday\t5\u{202F}pm–4\u{202F}am\nTuesday\tClosed\nWednesday\t5\u{202F}pm–4\u{202F}am");
+        $this->assertSame("Monday 5 pm–4 am\nTuesday Closed\nWednesday 5 pm–4 am", $desktop['hours']);
+        $phone = ShopDetailsText::parse("Hours\nFriday\n8 AM–10 PM\nSunday\nClosed");
+        $this->assertSame("Friday 8 AM–10 PM\nSunday Closed", $phone['hours']);
+
+        // Chinese and Malay days, "daily", "open 24 hours", and a clock emoji.
+        $this->assertSame("周一至周五 10:00-22:00\n星期二休息", ShopDetailsText::parse("周一至周五 10:00-22:00\n星期二休息\n好吃的面")['hours']);
+        $this->assertSame('Daily 10am - 10pm', ShopDetailsText::parse("Daily 10am - 10pm\nNasi lemak")['hours']);
+        $this->assertSame('Open 24 hours', ShopDetailsText::parse("Open 24 hours\nMamak food")['hours']);
+        $this->assertSame('11:30am - 3pm, 6pm - 10pm', ShopDetailsText::parse("⏰ 11:30am - 3pm, 6pm - 10pm")['hours']);
+
+        // Times in ordinary sentences stay in the description.
+        $chat = ShopDetailsText::parse("Sunday brunch is great for 10-12 people\nQueue 10-15 mins\nOpen ⋅ Closes 10 pm");
+        $this->assertNull($chat['hours']);
+        $this->assertSame("Sunday brunch is great for 10-12 people\nQueue 10-15 mins\nOpen ⋅ Closes 10 pm", $chat['description']);
     }
 }

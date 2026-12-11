@@ -72,6 +72,7 @@ class ShopLinkController extends Controller
             'state' => $details['state'],
             'area' => $details['area'],
             'description' => $details['description'],
+            'hours' => $details['hours'],
             'link' => $link !== null && mb_strlen($link) <= 2048 ? $link : null,
             'note' => match (true) {
                 $note !== null => $note.' The details come from the text instead.',

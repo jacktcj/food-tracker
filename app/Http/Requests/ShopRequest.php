@@ -23,6 +23,11 @@ class ShopRequest extends FormRequest
         if ($this->has('link')) {
             $this->merge(['link' => trim((string) $this->input('link')) ?: null]);
         }
+        // Opening hours: tidy spaces on each line and drop empty lines.
+        if (is_string($hours = $this->input('opening_hours'))) {
+            $lines = array_filter(array_map(fn ($line) => Str::squish($line), preg_split('/\R/u', $hours)), fn ($line) => $line !== '');
+            $this->merge(['opening_hours' => $lines !== [] ? implode("\n", $lines) : null]);
+        }
     }
 
     /**
@@ -37,6 +42,7 @@ class ShopRequest extends FormRequest
         $rules = [
             'name' => ['required', 'string', 'max:100'],
             'description' => ['nullable', 'string', 'max:1000'],
+            'opening_hours' => ['nullable', 'string', 'max:500'],
             'address' => ['required', 'string', 'max:255'],
             'state' => ['required', Rule::in(Shop::STATES)],
             'area' => ['required', 'string', 'max:100'],

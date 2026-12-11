@@ -14,13 +14,15 @@ window.LinkImport = (function () {
         var nameInput = options.name;
         var descInput = options.description;
         var linkInput = options.link;
-        var fromPaste = { name: false, description: false, link: false }; // filled by a paste, not the user
+        var hoursInput = options.hours;
+        var fromPaste = { name: false, description: false, link: false, hours: false }; // filled by a paste, not the user
         var busy = false;
         var lastText = null;
 
         nameInput.addEventListener('input', function () { fromPaste.name = false; });
         descInput.addEventListener('input', function () { fromPaste.description = false; });
         if (linkInput) linkInput.addEventListener('input', function () { fromPaste.link = false; });
+        if (hoursInput) hoursInput.addEventListener('input', function () { fromPaste.hours = false; });
 
         function say(text, state) {
             status.textContent = text;
@@ -96,6 +98,7 @@ window.LinkImport = (function () {
                     fill(nameInput, 'name', place.name);
                     fill(descInput, 'description', place.description);
                     if (linkInput) fill(linkInput, 'link', place.link);
+                    if (hoursInput) fill(hoursInput, 'hours', place.hours);
                     picker.setStateArea(place.state, place.area);
 
                     if (place.lat !== null && place.lat !== undefined) {

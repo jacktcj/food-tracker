@@ -201,6 +201,7 @@
         address.className = 'popup-address';
         box.append(address);
 
+        if (shop.hours) box.append(h('p', 'popup-hours', '🕒 ' + shop.hours));
         if (shop.description) {
             var text = shop.description.length > 160 ? shop.description.slice(0, 160).trim() + '…' : shop.description;
             box.append(h('p', null, text));

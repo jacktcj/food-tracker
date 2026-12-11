@@ -316,7 +316,7 @@ input:focus, textarea:focus, select:focus { outline: 2px solid var(--primary); o
 
     .tabbar {
         position: fixed; left: 0; right: 0; bottom: 0; z-index: 1100;
-        display: grid; grid-template-columns: repeat(3, 1fr);
+        display: grid; grid-template-columns: repeat(4, 1fr);
         padding: 0 8px env(safe-area-inset-bottom);
         background: rgba(255, 255, 255, .97); border-top: 1px solid var(--border);
         -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
@@ -326,12 +326,6 @@ input:focus, textarea:focus, select:focus { outline: 2px solid var(--primary); o
         height: 60px; color: var(--muted); font-size: .72rem; font-weight: 600; text-decoration: none;
     }
     .tabbar a.active { color: var(--primary); }
-    .tabbar .plus {
-        display: grid; place-items: center; width: 50px; height: 50px; margin-top: -24px;
-        border-radius: 50%; border: 4px solid #fff; background: var(--primary); color: #fff;
-        box-shadow: 0 6px 16px rgba(37, 99, 235, .35);
-    }
-    .tabbar .tab-add.active .plus { background: var(--primary-dark); }
     body.has-tabbar .container { padding-bottom: calc(84px + env(safe-area-inset-bottom)); }
 
     /* Map page: the map fills the space down to the tab bar. */
@@ -429,9 +423,8 @@ input:focus, textarea:focus, select:focus { outline: 2px solid var(--primary); o
 /* ---------- Account ---------- */
 .account .who a { color: inherit; text-decoration: none; }
 .account .who a:hover strong { color: var(--primary); text-decoration: underline; }
-.account-btn, .saved-btn { padding-left: 8px; padding-right: 8px; }
-.account-btn.active, .saved-btn.active { background: var(--primary-soft); color: var(--primary); border-color: #bfdbfe; }
-.saved-btn { display: none; } /* phones only: the desktop menu has Wishlist */
+.account-btn { padding-left: 8px; padding-right: 8px; }
+.account-btn.active { background: var(--primary-soft); color: var(--primary); border-color: #bfdbfe; }
 .account-grid { display: grid; grid-template-columns: minmax(0, 440px); }
 .panel-title { margin: 0 0 18px; font-size: 1.15rem; }
 .account-note { margin: 12px 0 0; }
@@ -474,6 +467,22 @@ input:focus, textarea:focus, select:focus { outline: 2px solid var(--primary); o
 .shop-page-info section { margin-bottom: 20px; }
 .shop-page-info h2 { margin: 0 0 8px; font-size: .8rem; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
 .shop-page-desc { margin: 0; white-space: pre-line; line-height: 1.55; overflow-wrap: anywhere; }
+/* Opening hours under the address on a shop's page */
+.shop-page-hours { display: flex; gap: 8px; align-items: flex-start; margin-top: 12px; color: var(--text-2); font-size: .95rem; }
+.shop-page-hours > svg { flex: none; margin-top: 2px; color: var(--muted); }
+.shop-page-hours strong { display: block; color: var(--text); font-size: .9rem; }
+.shop-page-hours p { margin: 2px 0 0; white-space: pre-line; line-height: 1.55; overflow-wrap: anywhere; }
+.shop-page-hours .not-added { color: var(--muted); }
+.shop-page-hours .not-added a { font-weight: 600; }
+
+/* Opening hours on a card: the first two lines (all of them on the shop's page). */
+.shop-hours { display: flex; gap: 6px; align-items: flex-start; margin: -2px 0 0; font-size: .85rem; color: var(--text-2); }
+.shop-hours svg { flex: none; margin-top: 2px; color: var(--muted); }
+.shop-hours > span {
+    white-space: pre-line; overflow-wrap: anywhere; overflow: hidden;
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2;
+}
+.popup .popup-hours { margin: 0 0 6px; color: var(--text-2); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 .shop-page-desc a { font-weight: 600; overflow-wrap: anywhere; }
 .shop-page-link {
     display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px;
@@ -590,9 +599,5 @@ input:focus, textarea:focus, select:focus { outline: 2px solid var(--primary); o
 .pick-shops [data-pick-count] { font-weight: 500; opacity: .85; }
 
 @media (max-width: 700px) {
-    .saved-btn { display: inline-flex; }
     .account { gap: 8px; }
-}
-@media (max-width: 359px) {
-    .topbar .brand span { display: none; } /* the smallest phones: room for the buttons */
 }

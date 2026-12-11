@@ -154,21 +154,26 @@ class ShopTest extends TestCase
         $this->assertModelMissing($shop);
     }
 
-    public function test_other_users_cannot_edit_or_delete_a_shop(): void
+    public function test_anyone_can_edit_or_delete_any_shop(): void
     {
-        $shop = Shop::factory()->create();
-        $stranger = User::factory()->create();
+        $shop = Shop::factory()->create(['name' => 'Their Stall']);
+        $someoneElse = User::factory()->create();
 
-        $this->actingAs($stranger)->get("/shops/{$shop->id}/edit")->assertForbidden();
-        $this->actingAs($stranger)->put("/shops/{$shop->id}", $this->validShop())->assertForbidden();
-        $this->actingAs($stranger)->delete("/shops/{$shop->id}")->assertForbidden();
+        // They see Edit and Delete on the card and the shop's page.
+        $this->actingAs($someoneElse)->get('/dashboard')
+            ->assertSee('href="'.route('shops.edit', $shop).'"', false)
+            ->assertSee('aria-label="Delete Their Stall"', false)
+            ->assertSee("confirm('Delete this shop for everyone?')", false);
+        $this->actingAs($someoneElse)->get("/shops/{$shop->id}")->assertSee(route('shops.edit', $shop));
 
-        $this->assertModelExists($shop);
+        $this->actingAs($someoneElse)->get("/shops/{$shop->id}/edit")->assertOk();
+        $this->actingAs($someoneElse)->put("/shops/{$shop->id}", $this->validShop(['name' => 'Renamed by someone else']))
+            ->assertRedirect('/dashboard');
+        $this->assertSame('Renamed by someone else', $shop->fresh()->name);
+        $this->assertNotSame($someoneElse->id, $shop->fresh()->user_id); // still "added by" its first owner
 
-        // ...and they don't see the Edit/Delete buttons.
-        $this->actingAs($stranger)->get('/dashboard')
-            ->assertDontSee("/shops/{$shop->id}/edit")
-            ->assertDontSee('Delete');
+        $this->actingAs($someoneElse)->delete("/shops/{$shop->id}")->assertRedirect('/dashboard');
+        $this->assertModelMissing($shop);
     }
 
     public function test_the_map_page_lists_every_pin(): void
@@ -182,7 +187,7 @@ class ShopTest extends TestCase
         $shops = collect($response->viewData('shops'))->keyBy('name');
         $this->assertCount(2, $shops);
         $this->assertSame(route('shops.edit', $mine), $shops['Mine']['editUrl']);
-        $this->assertNull($shops['Theirs']['editUrl']);
+        $this->assertSame(route('shops.edit', $theirs), $shops['Theirs']['editUrl']); // anyone can edit
         $this->assertSame($theirs->user->name, $shops['Theirs']['by']);
         $this->assertSame($mine->id, $response->viewData('focus'));
     }
@@ -276,5 +281,44 @@ class ShopTest extends TestCase
             'latitude' => $shop->latitude,
             'longitude' => $shop->longitude,
         ])->assertSessionHasNoErrors()->assertRedirect('/dashboard');
+    }
+
+    public function test_opening_hours_are_optional_and_shown_with_the_shop(): void
+    {
+        $user = User::factory()->create();
+
+        $this->actingAs($user)->get('/shops/create')->assertSee('name="opening_hours"', false);
+
+        $this->actingAs($user)->post('/shops', $this->validShop(['opening_hours' => "  Mon – Fri   10am – 10pm \n\n\n Sat  9am – 11pm  "]))
+            ->assertRedirect('/dashboard');
+        $shop = Shop::sole();
+        $this->assertSame("Mon – Fri 10am – 10pm\nSat 9am – 11pm", $shop->opening_hours);
+
+        $this->actingAs($user)->get('/dashboard')->assertSee('<span class="sr-only">Opening hours: </span>'.e($shop->opening_hours), false);
+        $this->actingAs($user)->get("/shops/{$shop->id}")
+            ->assertSee('<strong>Opening hours</strong>', false)
+            ->assertSee('<p>'.e($shop->opening_hours).'</p>', false)
+            ->assertDontSee('Not added yet');
+        $pin = collect($this->actingAs($user)->get('/map')->viewData('shops'))->sole();
+        $this->assertSame($shop->opening_hours, $pin['hours']);
+
+        // Optional, and at most 500 characters.
+        $this->actingAs($user)->put("/shops/{$shop->id}", $this->validShop(['opening_hours' => '   ']))->assertRedirect('/dashboard');
+        $this->assertNull($shop->fresh()->opening_hours);
+        $this->actingAs($user)->get('/dashboard')->assertDontSee('class="shop-hours"', false);
+        // The shop's page says so, with a link to add them.
+        $this->actingAs($user)->get("/shops/{$shop->id}")
+            ->assertSee('Not added yet.')
+            ->assertSee('href="'.route('shops.edit', $shop).'#opening_hours"', false);
+        $this->actingAs($user)->put("/shops/{$shop->id}", $this->validShop(['opening_hours' => str_repeat('a', 501)]))
+            ->assertSessionHasErrors('opening_hours');
+    }
+
+    public function test_the_paste_box_fills_in_opening_hours(): void
+    {
+        $this->actingAs(User::factory()->create())
+            ->postJson('/shops/link', ['text' => "Kedai: Restoran Rebung\nAlamat: 5, Jalan Kemuja, Bangsar, 59000 Kuala Lumpur\nWaktu operasi: 8am - 10pm"])
+            ->assertOk()
+            ->assertJson(['name' => 'Restoran Rebung', 'hours' => '8am - 10pm', 'description' => null]);
     }
 }

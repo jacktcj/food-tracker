@@ -41,14 +41,19 @@ class MobileLayoutTest extends TestCase
             ->assertSee('<nav class="tabbar" aria-label="Main">', false)
             ->assertSee('class="page-actions hide-on-phone"', false);
 
-        // Three buttons on phones: Shops, Add, Map. Saved and Account are icons in the top bar.
-        $page = $this->actingAs($shop->user)->get('/dashboard')->getContent();
-        preg_match('~<nav class="tabbar".*?</nav>~s', $page, $tabbar);
-        $this->assertSame(3, substr_count($tabbar[0], '<a '));
-        $this->assertSame(['Shops', 'Add', 'Map'], array_values(array_filter(array_map('trim', explode("\n", strip_tags($tabbar[0]))))));
+        // On phones: Home, Add, Map and Wishlist at the bottom; Account is an icon in the top bar.
+        $tabs = function (string $url) use ($shop) {
+            preg_match('~<nav class="tabbar".*?</nav>~s', $this->actingAs($shop->user)->get($url)->getContent(), $tabbar);
+            preg_match_all('~<a href="[^"]*"(?: class="([^"]*)")?>\s*<svg.*?</svg>\s*<span>([^<]+)</span>~s', $tabbar[0], $links, PREG_SET_ORDER);
+
+            return array_map(fn ($link) => $link[2].(str_contains($link[1], 'active') ? '*' : ''), $links);
+        };
+        $this->assertSame(['Home*', 'Add', 'Map', 'Wishlist'], $tabs('/dashboard'));
+        $this->assertSame(['Home', 'Add', 'Map', 'Wishlist*'], $tabs('/wishlist'));
+        $this->assertSame(['Home', 'Add', 'Map*', 'Wishlist'], $tabs('/map'));
         $this->actingAs($shop->user)->get('/wishlist')
-            ->assertSee('class="btn btn-light btn-sm saved-btn active"', false)
-            ->assertSee('class="btn btn-light btn-sm account-btn"', false);
+            ->assertSee('class="btn btn-light btn-sm account-btn"', false)
+            ->assertDontSee('saved-btn', false);
 
         // Add / Edit swap the tab bar for a Save bar on phones.
         $this->actingAs($shop->user)->get('/shops/create')->assertSee('<body class="has-tabbar form-page">', false);

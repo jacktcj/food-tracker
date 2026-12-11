@@ -10,7 +10,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 
-#[Fillable(['name', 'description', 'address', 'state', 'area', 'link', 'latitude', 'longitude'])]
+#[Fillable(['name', 'description', 'opening_hours', 'address', 'state', 'area', 'link', 'latitude', 'longitude'])]
 class Shop extends Model
 {
     /** @use HasFactory<ShopFactory> */

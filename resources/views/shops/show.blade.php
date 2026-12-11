@@ -16,6 +16,19 @@
                 <span>{{ $shop->address }}</span>
                 <svg class="ext" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6"/><path d="M20 4 10 14"/><path d="M19 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5"/></svg>
             </a>
+
+            {{-- Opening hours, under the address. Anyone can add them when they're missing. --}}
+            <div class="shop-page-hours">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+                <div>
+                    <strong>Opening hours</strong>
+                    @if ($shop->opening_hours)
+                        <p>{{ $shop->opening_hours }}</p>
+                    @else
+                        <p class="not-added">Not added yet. <a href="{{ route('shops.edit', $shop) }}#opening_hours">Add hours</a></p>
+                    @endif
+                </div>
+            </div>
         </header>
 
         <div class="shop-page-actions">
@@ -29,7 +42,7 @@
             @can('update', $shop)
                 <span class="owner-actions">
                     <a class="btn btn-light" href="{{ route('shops.edit', $shop) }}">Edit</a>
-                    <form method="POST" action="{{ route('shops.destroy', $shop) }}" onsubmit="return confirm('Delete this shop?')">
+                    <form method="POST" action="{{ route('shops.destroy', $shop) }}" onsubmit="return confirm('Delete this shop for everyone?')">
                         @csrf
                         @method('DELETE')
                         <button type="submit" class="btn btn-danger" data-busy="Deleting…">Delete</button>

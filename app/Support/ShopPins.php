@@ -25,6 +25,7 @@ final class ShopPins
             'id' => $shop->id,
             'name' => $shop->name,
             'description' => $shop->description,
+            'hours' => $shop->opening_hours,
             'address' => $shop->address,
             'state' => $shop->state,
             'area' => $shop->area,

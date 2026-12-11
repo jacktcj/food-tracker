@@ -8,18 +8,19 @@ use App\Models\User;
 class ShopPolicy
 {
     /**
-     * Only the person who added a shop can edit it.
+     * Shops are shared: anyone signed in can edit any shop.
      */
     public function update(User $user, Shop $shop): bool
     {
-        return $user->id === $shop->user_id;
+        return true;
     }
 
     /**
-     * Only the person who added a shop can delete it.
+     * Anyone signed in can delete any shop (it goes for everyone, and from
+     * every wishlist folder it was in).
      */
     public function delete(User $user, Shop $shop): bool
     {
-        return $user->id === $shop->user_id;
+        return true;
     }
 }

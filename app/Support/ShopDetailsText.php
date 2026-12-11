@@ -38,8 +38,18 @@ final class ShopDetailsText
         'phone' => '/[📞☎📱]/u',
     ];
 
-    /** How hours, price and phone are written in the description. */
-    private const EXTRAS = ['hours' => 'Hours', 'price' => 'Price', 'phone' => 'Phone'];
+    /** How price and phone are written in the description (hours have their own field). */
+    private const EXTRAS = ['price' => 'Price', 'phone' => 'Phone'];
+
+    /** A time range ("8am – 10pm", "10:00-22:00", "11.30 to 3pm"), "24 hours" or "closed". */
+    private const TIME = '/\d{1,2}(?:[:.]\d{2})?\s*(?:[ap]\.?\s?m\.?)?\s*(?:-|–|—|~|～|to|until|till|至|到)\s*\d{1,2}(?:[:.]\d{2})?\s*(?:[ap]\.?\s?m\.?)?|24\s*(?:hours|hrs|hr|jam|小时|小時)|(?<![a-z])(?:closed|tutup)(?![a-z])|休息|休业|休業|公休/iu';
+
+    /** Days of the week (and "daily") in English and Malay, and in Chinese. */
+    private const DAY = '(?:mon|tue|tues|wed|thu|thur|thurs|fri|sat|sun)(?:day|nesday|sday|rsday|urday)?s?|isnin|selasa|rabu|khamis|jumaat|sabtu|ahad|daily|everyday|every\s+day|weekdays?|weekends?|setiap\s+hari';
+    private const CJK_DAY = '(?:星期|周|週|礼拜|禮拜)[一二三四五六日天]|每天|每日';
+
+    /** Other words opening hours are written with. */
+    private const HOUR_WORDS = '/(?<![a-z])(?:open|opens|opening|hours?|hrs|closed?|tutup|buka|and|except|on|ph|public\s+holidays?|cuti\s+umum)(?![a-z])|营业|營業|时间|時間|至|到|、/iu';
 
     /** Words that start an address part: Jalan, Lot, Taman, Kawasan… */
     private const STREET_WORD = '/\b(?:jalan|jln|lorong|lrg|persiaran|lebuh|lot|no\.?\s*\d|taman|tmn|kawasan|bandar|kampung|kg)\b/iu';
@@ -54,9 +64,11 @@ final class ShopDetailsText
      */
     public static function parse(string $text): array
     {
-        $lines = preg_split('/\R/u', str_replace("\u{00A0}", ' ', $text));
+        // (Google Maps puts narrow spaces before AM and PM.)
+        $lines = preg_split('/\R/u', str_replace(["\u{00A0}", "\u{202F}", "\u{2009}"], ' ', $text));
         $name = null;
         $address = null;
+        $hours = [];
         $extras = [];
         $rest = [];
 
@@ -72,6 +84,9 @@ final class ShopDetailsText
             }
 
             [$kind, $value] = self::labelled($line);
+            if ($kind === null && self::hoursHeading($line)) {
+                [$kind, $value] = ['hours', '']; // "🕐 Opening hours:" with the hours below
+            }
 
             if ($kind === 'address' && $address === null) {
                 // An address can carry on over the next lines.
@@ -81,6 +96,19 @@ final class ShopDetailsText
                 $address = $value;
             } elseif ($kind === 'name' && $name === null) {
                 $name = $value;
+            } elseif ($kind === 'hours') {
+                if ($value !== '') {
+                    $hours[] = $value;
+                }
+                // The hours can carry on over the next lines ("Sat – Sun 9am – 11pm").
+                while (count($hours) < 10 && isset($lines[$i + 1]) && self::isHours(self::tidy($lines[$i + 1]))) {
+                    $hours[] = self::tidy($lines[++$i]);
+                }
+            } elseif (self::startsWithDay($line) && self::isHours($line)) {
+                $hours[] = $line; // "Monday 8 am – 10 pm", "Mon–Fri 10am–10pm", "星期二休息"
+            } elseif (self::onlyDay($line) && isset($lines[$i + 1]) && self::isHours(self::tidy($lines[$i + 1]))) {
+                // A day over its hours, as Google Maps lists them.
+                $hours[] = rtrim($line, ' :：').' '.self::tidy($lines[++$i]);
             } elseif (isset(self::EXTRAS[$kind])) {
                 $extras[] = self::EXTRAS[$kind].': '.$value;
             } else {
@@ -113,7 +141,41 @@ final class ShopDetailsText
             'state' => $state,
             'area' => $area,
             'description' => self::description($rest, $extras),
+            'hours' => $hours !== [] ? mb_substr(implode("\n", array_slice($hours, 0, 10)), 0, 500) : null,
         ];
+    }
+
+    /** Whether a line is opening hours: times or "closed", with little else but days. */
+    private static function isHours(string $line): bool
+    {
+        if ($line === '' || mb_strlen($line) > 80 || ! preg_match(self::TIME, $line)) {
+            return false;
+        }
+        $left = preg_replace([self::TIME, '/(?<![a-z])(?:'.self::DAY.')(?![a-z])/iu', '/'.self::CJK_DAY.'/u', self::HOUR_WORDS], ' ', $line);
+
+        return preg_match_all('/\p{L}/u', $left) <= 4;
+    }
+
+    /** Whether a line starts with a day or "open" ("Monday …", "Mon–Fri …", "星期一 …", "Open 24 hours"). */
+    private static function startsWithDay(string $line): bool
+    {
+        return (bool) preg_match('/^(?:(?:'.self::DAY.'|open|opens|buka|24\s*(?:hours|hrs|jam))(?![a-z])|'.self::CJK_DAY.')/iu', $line);
+    }
+
+    /** Whether a line is just a day ("Monday"). */
+    private static function onlyDay(string $line): bool
+    {
+        return (bool) preg_match('/^(?:(?:'.self::DAY.')(?![a-z])|'.self::CJK_DAY.')[\s:：]*$/iu', $line);
+    }
+
+    /** A heading for hours with nothing after it: "🕐 Opening hours:", "营业时间：". */
+    private static function hoursHeading(string $line): bool
+    {
+        if (! preg_match('/^(?<icon>(?:[\p{So}\p{Sk}\x{FE0F}\x{200D}•·*\-]\s*)*)(?<label>'.self::LABELS['hours'].')?\s*[:：]?\s*$/iu', $line, $m)) {
+            return false;
+        }
+
+        return ($m['label'] ?? '') !== '' || preg_match(self::ICONS['hours'], $m['icon']) === 1;
     }
 
     /**
