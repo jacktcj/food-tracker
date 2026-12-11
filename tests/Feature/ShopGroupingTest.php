@@ -143,4 +143,20 @@ class ShopGroupingTest extends TestCase
         Http::assertSentCount(1);
         Http::assertSent(fn ($request) => $request->hasHeader('User-Agent', 'laravel-shop-locations/1.0'));
     }
+
+    public function test_states_start_folded_unless_there_is_only_one(): void
+    {
+        $user = \App\Models\User::factory()->create();
+        \App\Models\Shop::factory()->create(['state' => 'Penang', 'area' => 'George Town']);
+
+        // One state: it starts open (nothing else to choose).
+        $this->actingAs($user)->get('/dashboard')
+            ->assertSee('<details class="state-group"  open  data-state="Penang">', false);
+
+        // More states: all start folded.
+        \App\Models\Shop::factory()->create(['state' => 'Kuala Lumpur', 'area' => 'Bukit Bintang']);
+        $page = $this->actingAs($user)->get('/dashboard')->assertOk()->getContent();
+        $this->assertSame(2, substr_count($page, '<details class="state-group"'));
+        $this->assertStringNotContainsString(' open  data-state=', $page);
+    }
 }

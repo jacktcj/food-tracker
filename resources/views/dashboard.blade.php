@@ -32,15 +32,13 @@
                     <option value="{{ $group['key'] }}">{{ $group['state'] }} ({{ $group['count'] }})</option>
                 @endforeach
             </select>
-            @if ($shops->count() > 1)
-                <button type="button" class="btn btn-light" id="nearest-first">Nearest first</button>
-            @endif
         </div>
         <p class="list-summary" id="list-summary" aria-live="polite" hidden></p>
 
+        {{-- States start folded so a long list stays short (just one state starts open). --}}
         <div id="shop-groups">
             @foreach ($groups as $group)
-                <details class="state-group" open data-state="{{ $group['key'] }}">
+                <details class="state-group" @if ($groups->count() === 1) open @endif data-state="{{ $group['key'] }}">
                     <summary>
                         <h2>{{ $group['state'] }}</h2>
                         <span class="group-count" data-count>{{ $group['count'] }} {{ Str::plural('shop', $group['count']) }}</span>
@@ -117,7 +115,7 @@
 
                     group.hidden = inState === 0;
                     group.querySelector('summary [data-count]').textContent = shops(inState);
-                    if (words.length && inState) group.open = true; // show matches in folded groups
+                    if ((words.length || state) && inState) group.open = true; // show matches in folded groups
                     shown += inState;
                 });
 
@@ -134,6 +132,23 @@
                 history.replaceState(null, '', location.pathname + (params.toString() ? '?' + params : ''));
             }
 
+            // ---- Folded states: the ones opened stay open in this tab (back from a shop, after saving) ----
+
+            var OPEN_KEY = 'dashboard-open-states';
+            try {
+                JSON.parse(sessionStorage.getItem(OPEN_KEY) || '[]').forEach(function (key) {
+                    groupsEl.querySelectorAll('.state-group').forEach(function (group) {
+                        if (group.dataset.state === key) group.open = true;
+                    });
+                });
+            } catch (err) { /* private mode: start folded */ }
+            groupsEl.addEventListener('toggle', function (e) {
+                if (!e.target.classList || !e.target.classList.contains('state-group')) return;
+                var open = Array.prototype.filter.call(groupsEl.querySelectorAll('.state-group'), function (group) { return group.open; })
+                    .map(function (group) { return group.dataset.state; });
+                try { sessionStorage.setItem(OPEN_KEY, JSON.stringify(open)); } catch (err) { /* not kept */ }
+            }, true);
+
             var params = new URLSearchParams(location.search);
             search.value = params.get('q') || '';
             if (Array.prototype.some.call(stateFilter.options, function (o) { return o.value === params.get('state'); })) {
@@ -149,69 +164,6 @@
                 search.focus();
             });
             applyFilters();
-
-            // ---- "Nearest first": distance badges, and closest shops, areas and states first ----
-
-            var nearest = document.getElementById('nearest-first');
-            nearest && nearest.addEventListener('click', function () {
-                if (!navigator.geolocation) {
-                    alert('Your browser cannot share its location.');
-                    return;
-                }
-                nearest.disabled = true;
-                nearest.textContent = 'Finding you…';
-
-                navigator.geolocation.getCurrentPosition(function (pos) {
-                    var here = pos.coords;
-                    groupsEl.querySelectorAll('.shop-card').forEach(function (card) {
-                        var km = distanceKm(here.latitude, here.longitude, +card.dataset.lat, +card.dataset.lng);
-                        card.dataset.km = km;
-                        var badge = card.querySelector('.distance');
-                        badge.textContent = formatKm(km) + ' away';
-                        badge.hidden = false;
-                    });
-                    groupsEl.querySelectorAll('.shop-grid').forEach(function (grid) {
-                        sortByKm(grid, grid.children, function (card) { return +card.dataset.km; });
-                    });
-                    groupsEl.querySelectorAll('.state-group').forEach(function (group) {
-                        sortByKm(group, group.querySelectorAll('.area-group'), closestIn);
-                    });
-                    sortByKm(groupsEl, groupsEl.children, closestIn);
-                    nearest.textContent = 'Sorted by distance';
-                }, function (error) {
-                    nearest.disabled = false;
-                    nearest.textContent = 'Nearest first';
-                    alert(error.code === 1
-                        ? 'Location access is blocked. Allow it for this site in your browser settings, then try again.'
-                        : error.code === 3
-                            ? 'Finding your location took too long. Please try again.'
-                            : 'Your location is not available right now. Please try again.');
-                }, { enableHighAccuracy: true, timeout: 10000 });
-            });
-
-            function closestIn(el) {
-                return Math.min.apply(null, Array.prototype.map.call(el.querySelectorAll('.shop-card'), function (card) {
-                    return +card.dataset.km;
-                }));
-            }
-
-            function sortByKm(parent, items, kmOf) {
-                Array.prototype.slice.call(items)
-                    .sort(function (a, b) { return kmOf(a) - kmOf(b); })
-                    .forEach(function (item) { parent.append(item); });
-            }
-
-            function distanceKm(lat1, lng1, lat2, lng2) {
-                var rad = Math.PI / 180;
-                var a = Math.pow(Math.sin((lat2 - lat1) * rad / 2), 2)
-                    + Math.cos(lat1 * rad) * Math.cos(lat2 * rad) * Math.pow(Math.sin((lng2 - lng1) * rad / 2), 2);
-                return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-            }
-
-            function formatKm(km) {
-                if (km < 1) return Math.round(km * 1000) + ' m';
-                return (km < 10 ? km.toFixed(1) : Math.round(km)) + ' km';
-            }
         })();
     </script>
 @endpush

@@ -1,10 +1,8 @@
 {{-- One shop on the dashboard. data-search holds the words the search box matches. --}}
 <article class="shop-card"
-         data-lat="{{ $shop->latitude }}" data-lng="{{ $shop->longitude }}"
          data-search="{{ mb_strtolower(implode(' ', [$shop->name, $shop->description, $shop->address, $shop->area, $shop->state, $shop->user->name])) }}">
     <header class="shop-head">
         <h4><a class="shop-title-link" href="{{ route('shops.show', $shop) }}">{{ $shop->name }}</a></h4>
-        <span class="distance" hidden></span>
         @include('wishlists.save-button', ['saved' => isset($savedShopIds[$shop->id])])
     </header>
 
