@@ -12,13 +12,18 @@ use Illuminate\Support\HtmlString;
 final class Linkify
 {
     /**
-     * A web address: http(s):// or www., then the characters addresses are made
-     * of. Those are plain ASCII, so the link ends at Chinese text, an emoji,
-     * curly quotes or full-width punctuation even with no space before it, as in
-     * "https://xhslink.com/o/2gW4复制本条信息". Before it there can be anything but
-     * a letter or digit (so "awww.so" is not a link, but "官网www.abc.com" is).
+     * A web address: http(s):// or www., an ASCII host, then the characters
+     * addresses are made of. Letters of other scripts count only straight after
+     * a separator (/ + = _ - ? & #), as in …/maps/place/Restoran+黄美记/@3.1,101.7
+     * or …/wiki/肉骨茶. So Chinese text running on from the address itself
+     * ("…/o/2gW4复制本条信息"), emoji, curly quotes and full-width punctuation end
+     * it. Before it there can be anything but an ASCII letter or digit (so
+     * "awww.so" is not a link, but "官网www.abc.com" is).
      */
-    private const URL = '~(?<![a-z0-9])(?:https?://|www\.)[a-z0-9][a-z0-9\-._\~:/?#\[\]@!$&()*+,;=%]*~i';
+    private const URL = '~(?<![a-z0-9])(?:https?://|www\.)[a-z0-9](?:[a-z0-9\-._\~:/?#\[\]@!$&()*+,;=%]|(?<=[/+=_\-?&#])(?:(?![\x00-\x7F])[\p{L}\p{N}\p{M}])+)*~iu';
+
+    /** The same without other scripts, for text that isn't valid UTF-8. */
+    private const ASCII_URL = '~(?<![a-z0-9])(?:https?://|www\.)[a-z0-9][a-z0-9\-._\~:/?#\[\]@!$&()*+,;=%]*~i';
 
     /** Punctuation that ends a sentence rather than the address: "see https://x.com." */
     private const TRAILING = '.,;:!?*';
@@ -29,8 +34,10 @@ final class Linkify
         $html = '';
         $last = 0;
 
-        preg_match_all(self::URL, $text, $matches, PREG_OFFSET_CAPTURE);
-        foreach ($matches[0] as [$url, $offset]) {
+        if (! preg_match_all(self::URL, $text, $matches, PREG_OFFSET_CAPTURE)) {
+            preg_match_all(self::ASCII_URL, $text, $matches, PREG_OFFSET_CAPTURE);
+        }
+        foreach ($matches[0] ?? [] as [$url, $offset]) {
             $url = self::trimEnd($url);
             $href = str_starts_with(strtolower($url), 'www.') ? 'https://'.$url : $url;
 
@@ -45,21 +52,25 @@ final class Linkify
     /**
      * Drop punctuation that follows the address: "(see https://b.com)." ends at
      * ".com". A closing bracket stays when it pairs with one in the address, as
-     * in https://en.wikipedia.org/wiki/Laksa_(dish).
+     * in https://en.wikipedia.org/wiki/Laksa_(dish). One pass, however long.
      */
     private static function trimEnd(string $url): string
     {
-        while (true) {
-            $end = substr($url, -1);
-            $drop = match ($end) {
-                ')' => substr_count($url, '(') < substr_count($url, ')'),
-                ']' => substr_count($url, '[') < substr_count($url, ']'),
-                default => str_contains(self::TRAILING, $end),
-            };
-            if (! $drop) {
-                return $url;
+        $unpaired = [
+            ')' => substr_count($url, ')') - substr_count($url, '('),
+            ']' => substr_count($url, ']') - substr_count($url, '['),
+        ];
+        $end = strlen($url);
+        while ($end > 0) {
+            $char = $url[$end - 1];
+            if (isset($unpaired[$char]) && $unpaired[$char] > 0) {
+                $unpaired[$char]--;
+            } elseif (! str_contains(self::TRAILING, $char)) {
+                break;
             }
-            $url = substr($url, 0, -1);
+            $end--;
         }
+
+        return substr($url, 0, $end);
     }
 }

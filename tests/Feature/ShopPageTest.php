@@ -132,4 +132,24 @@ class ShopPageTest extends TestCase
         $this->assertSame('http://', $html('http://'));
         $this->assertSame('https://.', $html('https://.'));
     }
+
+    public function test_addresses_with_chinese_in_their_path_stay_whole(): void
+    {
+        $link = fn (string $url) => '<a href="'.e($url).'" target="_blank" rel="noopener nofollow ugc">'.e($url).'</a>';
+        $html = fn (string $text) => (string) Linkify::html($text);
+
+        $place = 'https://www.google.com/maps/place/Restoran+黄美记/@3.1,101.7,17z';
+        $this->assertSame('Map '.$link($place).' here', $html("Map {$place} here"));
+        $this->assertSame($link('https://zh.wikipedia.org/wiki/肉骨茶'), $html('https://zh.wikipedia.org/wiki/肉骨茶'));
+        $this->assertSame($link('https://a.com/?q=黄美记&x=1').'。', $html('https://a.com/?q=黄美记&x=1。'));
+        // Still cut where Chinese runs straight on from the address itself.
+        $this->assertSame($link('https://xhslink.com/o/2gW4qubmfws').'复制本条信息', $html('https://xhslink.com/o/2gW4qubmfws复制本条信息'));
+    }
+
+    public function test_long_runs_of_brackets_stay_quick(): void
+    {
+        $started = microtime(true);
+        Linkify::html('https://a.com/x'.str_repeat(')', 100000));
+        $this->assertLessThan(1.0, microtime(true) - $started);
+    }
 }

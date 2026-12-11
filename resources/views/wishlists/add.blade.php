@@ -10,7 +10,8 @@
     <form method="POST" action="{{ route('wishlists.shops.update', $wishlist) }}" class="panel pick-shops">
         @csrf
         @method('PUT')
-        <input type="hidden" name="listed" value="{{ $shops->pluck('id')->join(',') }}">
+        {{-- The shops ticked when the page opened: only what you change here is applied. --}}
+        <input type="hidden" name="had" value="{{ $inFolder->keys()->join(',') }}">
         <h1 class="panel-title">Add shops to “{{ $wishlist->name }}”</h1>
 
         @if ($shops->isEmpty())

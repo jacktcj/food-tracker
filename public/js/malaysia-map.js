@@ -2,6 +2,7 @@
  * Maps for Food Nearby, built on Leaflet + OpenStreetMap.
  *
  *   MalaysiaMap.overview(el, shops, options)  every shop pinned on a map of Malaysia
+ *   MalaysiaMap.folder(el, shops)             a wishlist folder's shops, zoomed to fit them
  *   MalaysiaMap.picker(root, options)         set a shop's pin: type its location, click, drag or use GPS
  *
  * Place search and address lookup use OpenStreetMap's Nominatim service.
@@ -173,6 +174,22 @@
 
     var isWebLink = function (url) { return /^https?:\/\//i.test(url || ''); };
 
+    // Save links in map pop-ups, by shop id. A closed pop-up isn't on the page,
+    // so the Save pop-up (public/js/save.js) tells us about saves with events.
+    var saveLinks = {};
+    function setSaved(id, saved) {
+        var link = saveLinks[id];
+        if (!link) return;
+        link.classList.toggle('saved', saved);
+        link.querySelector('.save-text').textContent = saved ? 'Saved' : 'Save';
+    }
+    document.addEventListener('wishlist:shop', function (e) { setSaved(e.detail.id, e.detail.saved); });
+    document.addEventListener('wishlist:all', function (e) {
+        var saved = {};
+        e.detail.saved.forEach(function (id) { saved[id] = true; });
+        Object.keys(saveLinks).forEach(function (id) { setSaved(id, !!saved[id]); });
+    });
+
     function shopPopup(shop) {
         var box = h('div', 'popup');
         var title = h('strong');
@@ -215,6 +232,7 @@
             save.dataset.shop = shop.id;
             save.dataset.name = shop.name;
             save.dataset.url = shop.saveUrl;
+            saveLinks[shop.id] = save;
             links.append(save);
         }
         if (shop.editUrl) links.append(link('Edit', shop.editUrl));
@@ -990,5 +1008,47 @@
         return map;
     }
 
-    window.MalaysiaMap = { overview: overview, picker: picker, single: single };
+    // ---------- folder: the shops in a wishlist folder ----------
+    //
+    // Every shop pinned, zoomed to fit them all. Shops at exactly the same spot
+    // (one food court, say) share a pin whose pop-up lists them all, so none
+    // hides under another. On phones one finger scrolls the page and two move
+    // the map, as on a shop's page.
+
+    function folder(el, shops) {
+        if (!window.L) return mapUnavailable(el);
+        var map = baseMap(el, { dragging: !TOUCH });
+        if (TOUCH) twoFingerHint(el);
+
+        var spots = {};
+        shops.forEach(function (shop) {
+            var key = (+shop.lat).toFixed(5) + ',' + (+shop.lng).toFixed(5);
+            (spots[key] = spots[key] || []).push(shop);
+        });
+
+        // Pop-ups scroll inside the map rather than running past its bottom.
+        var popupHeight = Math.min(320, Math.max(150, el.clientHeight - 110));
+        var area = L.latLngBounds([]);
+        Object.keys(spots).forEach(function (key) {
+            var here = spots[key];
+            var content = shopPopup(here[0]);
+            if (here.length > 1) {
+                content = h('div', 'popup-group');
+                content.append(h('p', 'popup-count', here.length + ' shops here'));
+                here.forEach(function (shop) { content.append(shopPopup(shop)); });
+            }
+            var names = here.map(function (shop) { return shop.name; }).join(', ');
+            L.marker([here[0].lat, here[0].lng], { title: names, alt: names })
+                .bindPopup(content, { maxHeight: popupHeight, autoPanPadding: [16, 16] })
+                .addTo(map);
+            area.extend([here[0].lat, here[0].lng]);
+        });
+
+        if (Object.keys(spots).length === 1) map.setView(area.getCenter(), 16);
+        // Pins stand up from their point, so leave more room at the top.
+        else if (area.isValid()) map.fitBounds(area, { paddingTopLeft: [36, 56], paddingBottomRight: [36, 20], maxZoom: 16 });
+        return map;
+    }
+
+    window.MalaysiaMap = { overview: overview, folder: folder, picker: picker, single: single };
 })();

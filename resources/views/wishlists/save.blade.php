@@ -9,14 +9,16 @@
     <form method="POST" action="{{ route('shops.save.update', $shop) }}" class="panel save-page">
         @csrf
         @method('PUT')
-        <input type="hidden" name="return" value="{{ request('return') }}">
+        <input type="hidden" name="return" value="{{ is_string(request('return')) ? request('return') : '' }}">
         <h1 class="panel-title">Save “{{ $shop->name }}”</h1>
 
         @if ($folders)
             <p class="hint save-hint">Tick the folders it should be in.</p>
             <div class="folder-checks">
                 @foreach ($folders as $folder)
-                    <input type="hidden" name="folders[]" value="{{ $folder['id'] }}">
+                    @if ($folder['has'])
+                        <input type="hidden" name="had[]" value="{{ $folder['id'] }}">
+                    @endif
                     <label class="folder-check">
                         <input type="checkbox" name="wishlists[]" value="{{ $folder['id'] }}" @checked($folder['has'])>
                         <span>{{ $folder['name'] }}</span>
@@ -25,7 +27,9 @@
                 @endforeach
             </div>
         @endif
-        @error('wishlists') <p class="field-error">{{ $message }}</p> @enderror
+        @foreach (['wishlists', 'had', 'folders', 'return'] as $field)
+            @error($field) <p class="field-error">{{ $message }}</p> @enderror
+        @endforeach
 
         <label for="new_folder">New folder <span class="optional">(optional)</span></label>
         <input id="new_folder" name="new_folder" type="text" maxlength="50" value="{{ old('new_folder') }}" placeholder="e.g. Weekend makan" autocomplete="off">

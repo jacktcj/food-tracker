@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Http\Requests\ShopRequest;
 use App\Models\Shop;
+use App\Support\ShopPins;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -85,27 +86,7 @@ class ShopController extends Controller
      */
     public function map(Request $request): View
     {
-        $saved = WishlistController::savedShopIds($request);
-        $shops = Shop::with('user')->get()->map(fn (Shop $shop) => [
-            'id' => $shop->id,
-            'name' => $shop->name,
-            'description' => $shop->description,
-            'address' => $shop->address,
-            'state' => $shop->state,
-            'area' => $shop->area,
-            'lat' => $shop->latitude,
-            'lng' => $shop->longitude,
-            'mapsUrl' => $shop->mapsUrl(),
-            'directionsUrl' => $shop->directionsUrl(),
-            'wazeUrl' => $shop->wazeUrl(),
-            'otherLink' => $shop->otherLink(),
-            'otherLinkLabel' => $shop->otherLink() !== null ? $shop->linkLabel() : null,
-            'by' => $shop->user->name,
-            'editUrl' => $request->user()->can('update', $shop) ? route('shops.edit', $shop) : null,
-            'detailUrl' => route('shops.show', $shop),
-            'saveUrl' => route('shops.save', $shop),
-            'saved' => isset($saved[$shop->id]),
-        ]);
+        $shops = ShopPins::for(Shop::with('user')->get(), $request);
 
         // /map?state=Selangor zooms to that state's shops.
         $state = in_array($request->query('state'), Shop::STATES, true) ? $request->query('state') : null;

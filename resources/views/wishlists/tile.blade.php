@@ -6,8 +6,8 @@
     <span class="folder-text">
         <strong>{{ $folder->name }}</strong>
         <small>Created by {{ $folder->user->name }} · {{ $folder->shops_count }} {{ Str::plural('shop', $folder->shops_count) }}</small>
-        @if ($folder->shops_count)
-            <small class="folder-preview">{{ $folder->shops->pluck('name')->join(', ') }}{{ $folder->shops_count > 3 ? '…' : '' }}</small>
+        @if ($names = $previews[$folder->id] ?? [])
+            <small class="folder-preview">{{ implode(', ', $names) }}{{ $folder->shops_count > count($names) ? '…' : '' }}</small>
         @endif
     </span>
     <svg class="folder-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>

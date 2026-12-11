@@ -135,7 +135,7 @@ class WishlistTest extends TestCase
         $this->actingAs($me)->get("/wishlist/{$folder->id}")
             ->assertOk()
             ->assertSee('Supper list')
-            ->assertSee('1 shop · created by Ali')
+            ->assertSeeText('1 shop · created by Ali')
             ->assertSee('Wong Ah Wah')
             ->assertSee('data-save data-shop="'.$shop->id.'"', false) // you can still save its shops to your own folders
             ->assertDontSee('Add shops')
@@ -146,7 +146,7 @@ class WishlistTest extends TestCase
         $this->actingAs($me)->get("/wishlist/{$folder->id}/add")->assertForbidden();
         $this->actingAs($me)->put("/wishlist/{$folder->id}", ['name' => 'Mine now'])->assertForbidden();
         $this->actingAs($me)->delete("/wishlist/{$folder->id}")->assertForbidden();
-        $this->actingAs($me)->put("/wishlist/{$folder->id}/shops", ['listed' => (string) $shop->id])->assertForbidden();
+        $this->actingAs($me)->put("/wishlist/{$folder->id}/shops", ['had' => (string) $shop->id])->assertForbidden();
         $this->actingAs($me)->delete("/wishlist/{$folder->id}/shops/{$shop->id}")->assertForbidden();
 
         $this->assertSame('Supper list', $folder->fresh()->name);
@@ -154,7 +154,7 @@ class WishlistTest extends TestCase
 
         // Its owner gets the controls.
         $this->actingAs($folder->user)->get("/wishlist/{$folder->id}")
-            ->assertSee('1 shop · created by Ali')
+            ->assertSeeText('1 shop · created by Ali')
             ->assertSee('Add shops')
             ->assertSee('Rename')
             ->assertSee('remove-from-folder');
@@ -178,7 +178,7 @@ class WishlistTest extends TestCase
 
         $this->actingAs($me)->get("/wishlist/{$folder->id}")
             ->assertOk()
-            ->assertSee('2 shops · created by '.$me->name)
+            ->assertSeeText('2 shops · created by '.$me->name)
             ->assertSeeInOrder(['Newer Shop', 'Older Shop'])
             ->assertSee('href="'.route('wishlists.add', $folder).'"', false)
             ->assertSee('action="'.route('wishlists.shops.destroy', [$folder, $older]).'"', false)
@@ -221,7 +221,7 @@ class WishlistTest extends TestCase
             ->assertOk()
             ->assertSee('Add shops to “Weekend makan”', false)
             ->assertSee('<body class="has-tabbar form-page">', false)
-            ->assertSee('name="listed" value="'.$in->id.','.$out->id.'"', false)
+            ->assertSee('name="had" value="'.$in->id.'"', false)
             ->assertSee('name="shops[]" value="'.$in->id.'" checked', false)
             ->assertSee('name="shops[]" value="'.$out->id.'"', false)
             ->assertDontSee('name="shops[]" value="'.$out->id.'" checked', false)
@@ -236,33 +236,35 @@ class WishlistTest extends TestCase
         $folder = $this->folder($me, 'Weekend makan', [$a]);
 
         $this->actingAs($me)->put("/wishlist/{$folder->id}/shops", [
-            'listed' => "{$a->id},{$b->id},{$c->id}",
+            'had' => (string) $a->id,
             'shops' => [$b->id, $c->id],
         ])
             ->assertRedirect(route('wishlists.show', $folder))
             ->assertSessionHas('status', 'Added 2 shops to Weekend makan and removed 1 shop.');
         $this->assertEqualsCanonicalizing([$b->id, $c->id], $folder->shops()->pluck('shops.id')->all());
 
-        $this->actingAs($me)->put("/wishlist/{$folder->id}/shops", ['listed' => "{$a->id},{$b->id},{$c->id}", 'shops' => [$b->id, $c->id]])
+        $this->actingAs($me)->put("/wishlist/{$folder->id}/shops", ['had' => "{$b->id},{$c->id}", 'shops' => [$b->id, $c->id]])
             ->assertSessionHas('status', 'No changes to Weekend makan.');
-        $this->actingAs($me)->put("/wishlist/{$folder->id}/shops", ['listed' => "{$a->id},{$b->id},{$c->id}"])
+        $this->actingAs($me)->put("/wishlist/{$folder->id}/shops", ['had' => "{$b->id},{$c->id}"])
             ->assertSessionHas('status', 'Removed 2 shops from Weekend makan.');
         $this->assertSame(0, $folder->shops()->count());
     }
 
-    public function test_the_picker_only_changes_the_shops_it_listed(): void
+    public function test_the_picker_only_applies_what_was_changed_on_it(): void
     {
         $me = User::factory()->create();
-        [$listed, $savedElsewhere] = Shop::factory()->count(2)->create();
-        // Saved from another tab after the picker was opened: not in "listed".
+        [$ticked, $savedElsewhere, $removedElsewhere] = Shop::factory()->count(3)->create();
+        // When the picker opened, the folder held $removedElsewhere ("had").
+        // Meanwhile another tab saved $savedElsewhere and removed $removedElsewhere.
         $folder = $this->folder($me, 'Weekend makan', [$savedElsewhere]);
 
         $this->actingAs($me)->put("/wishlist/{$folder->id}/shops", [
-            'listed' => (string) $listed->id,
-            'shops' => [$listed->id, $savedElsewhere->id, 999],
+            'had' => (string) $removedElsewhere->id,
+            'shops' => [$ticked->id, $removedElsewhere->id], // left ticked, untouched
         ])->assertSessionHas('status', 'Added 1 shop to Weekend makan.');
 
-        $this->assertEqualsCanonicalizing([$listed->id, $savedElsewhere->id], $folder->shops()->pluck('shops.id')->all());
+        // The tick was added; the other tab's changes were kept.
+        $this->assertEqualsCanonicalizing([$ticked->id, $savedElsewhere->id], $folder->shops()->pluck('shops.id')->all());
     }
 
     public function test_the_picker_skips_shops_deleted_meanwhile_and_is_only_for_the_owner(): void
@@ -274,12 +276,12 @@ class WishlistTest extends TestCase
         $goneId = $gone->id;
         $gone->delete();
 
-        $this->actingAs($me)->put("/wishlist/{$folder->id}/shops", ['listed' => "{$shop->id},{$goneId}", 'shops' => [$shop->id, $goneId]])
+        $this->actingAs($me)->put("/wishlist/{$folder->id}/shops", ['had' => '', 'shops' => [$shop->id, $goneId]])
             ->assertSessionHas('status', 'Added 1 shop to Weekend makan.');
 
         $stranger = User::factory()->create();
         $this->actingAs($stranger)->get("/wishlist/{$folder->id}/add")->assertForbidden();
-        $this->actingAs($stranger)->put("/wishlist/{$folder->id}/shops", ['listed' => (string) $shop->id])->assertForbidden();
+        $this->actingAs($stranger)->put("/wishlist/{$folder->id}/shops", ['had' => (string) $shop->id])->assertForbidden();
         $this->assertSame(1, $folder->shops()->count());
     }
 
@@ -292,7 +294,7 @@ class WishlistTest extends TestCase
         $oneMore = Shop::factory()->recycle($owner)->create();
 
         $this->actingAs($me)->from("/wishlist/{$folder->id}/add")->put("/wishlist/{$folder->id}/shops", [
-            'listed' => (string) $oneMore->id,
+            'had' => '',
             'shops' => [$oneMore->id],
         ])->assertSessionHasErrors(['shops' => 'A folder can hold up to 500 shops. Untick some to make room.']);
         $this->assertSame(Wishlist::MAX_SHOPS, $folder->shops()->count());
@@ -335,7 +337,7 @@ class WishlistTest extends TestCase
         $shop = Shop::factory()->create(['name' => 'Aki Pancake']);
         $folder = $this->folder($me, 'Weekend makan');
 
-        $this->actingAs($me)->putJson("/shops/{$shop->id}/save", ['folders' => [$folder->id], 'wishlists' => [$folder->id]])
+        $this->actingAs($me)->putJson("/shops/{$shop->id}/save", ['wishlists' => [$folder->id]])
             ->assertOk()
             ->assertJson([
                 'message' => 'Saved Aki Pancake to Weekend makan.',
@@ -344,7 +346,7 @@ class WishlistTest extends TestCase
             ]);
         $this->assertTrue($folder->shops()->whereKey($shop->id)->exists());
 
-        $this->actingAs($me)->putJson("/shops/{$shop->id}/save", ['folders' => [$folder->id], 'wishlists' => []])
+        $this->actingAs($me)->putJson("/shops/{$shop->id}/save", ['had' => [$folder->id], 'wishlists' => []])
             ->assertOk()
             ->assertJson(['message' => 'Removed Aki Pancake from Weekend makan.', 'saved' => false]);
         $this->assertSame(0, $folder->shops()->count());
@@ -359,7 +361,7 @@ class WishlistTest extends TestCase
         $weekend = $this->folder($me, 'Weekend makan');
         $penang = $this->folder($me, 'Penang trip', [$shop]);
 
-        $this->actingAs($me)->putJson("/shops/{$shop->id}/save", ['folders' => [$weekend->id], 'wishlists' => [$weekend->id]])
+        $this->actingAs($me)->putJson("/shops/{$shop->id}/save", ['wishlists' => [$weekend->id]])
             ->assertJson(['message' => 'Saved Aki Pancake to Weekend makan.', 'saved' => true]);
 
         $this->assertEqualsCanonicalizing([$weekend->id, $penang->id], $shop->wishlists()->pluck('wishlists.id')->all());
@@ -393,7 +395,7 @@ class WishlistTest extends TestCase
         $me = User::factory()->create();
 
         $this->actingAs($me)
-            ->putJson("/shops/{$shop->id}/save", ['folders' => [$theirs->id], 'wishlists' => [$theirs->id]])
+            ->putJson("/shops/{$shop->id}/save", ['wishlists' => [$theirs->id]])
             ->assertUnprocessable()
             ->assertJsonValidationErrors(['wishlists' => 'You can only save to your own folders.']);
         $this->assertSame(0, $theirs->shops()->count());
@@ -408,7 +410,7 @@ class WishlistTest extends TestCase
         $goneId = $gone->id;
         $gone->delete();
         $this->actingAs($me)
-            ->putJson("/shops/{$shop->id}/save", ['folders' => [$goneId], 'wishlists' => [$goneId]])
+            ->putJson("/shops/{$shop->id}/save", ['wishlists' => [$goneId]])
             ->assertJsonValidationErrors(['wishlists' => 'That folder no longer exists. It may have been deleted.']);
     }
 
@@ -420,12 +422,12 @@ class WishlistTest extends TestCase
         $folder = $this->folder($me, 'Everything', $shops);
         $oneMore = Shop::factory()->recycle($owner)->create();
 
-        $this->actingAs($me)->putJson("/shops/{$oneMore->id}/save", ['folders' => [$folder->id], 'wishlists' => [$folder->id]])
+        $this->actingAs($me)->putJson("/shops/{$oneMore->id}/save", ['wishlists' => [$folder->id]])
             ->assertUnprocessable()
             ->assertJsonValidationErrors(['wishlists' => '“Everything” is full (500 shops). Remove some to make room.']);
 
         // Taking a shop out still works.
-        $this->actingAs($me)->putJson("/shops/{$shops[0]->id}/save", ['folders' => [$folder->id], 'wishlists' => []])
+        $this->actingAs($me)->putJson("/shops/{$shops[0]->id}/save", ['had' => [$folder->id], 'wishlists' => []])
             ->assertOk();
     }
 
@@ -472,14 +474,15 @@ class WishlistTest extends TestCase
         $this->actingAs($me)->get("/shops/{$shop->id}/save?return=".urlencode($back))
             ->assertOk()
             ->assertSee('Save “Aki Pancake”', false)
-            ->assertSee('name="folders[]" value="'.$weekend->id.'"', false)
+            ->assertSee('name="had[]" value="'.$weekend->id.'"', false)
+            ->assertDontSee('name="had[]" value="'.$penang->id.'"', false)
             ->assertSee('name="wishlists[]" value="'.$weekend->id.'" checked', false)
             ->assertSee('name="wishlists[]" value="'.$penang->id.'"', false)
             ->assertSee('value="'.e($back).'"', false);
 
         // Move it from Weekend makan to Penang trip, and into a new folder.
         $this->actingAs($me)->put("/shops/{$shop->id}/save", [
-            'folders' => [$weekend->id, $penang->id],
+            'had' => [$weekend->id],
             'wishlists' => [$penang->id],
             'new_folder' => 'Supper',
             'return' => $back,
@@ -498,7 +501,7 @@ class WishlistTest extends TestCase
 
         foreach (['https://evil.example/', '//evil.example/x', 'javascript:alert(1)', url('/').'.evil.example/'] as $return) {
             $this->actingAs($me)->put("/shops/{$shop->id}/save", [
-                'folders' => [$folder->id], 'wishlists' => [$folder->id], 'return' => $return,
+                'wishlists' => [$folder->id], 'return' => $return,
             ])->assertRedirect(route('shops.show', $shop));
         }
     }
@@ -510,7 +513,7 @@ class WishlistTest extends TestCase
         $folder = $this->folder($me, 'Weekend makan');
 
         $this->actingAs($me)->from("/shops/{$shop->id}/save")
-            ->put("/shops/{$shop->id}/save", ['folders' => [$folder->id]])
+            ->put("/shops/{$shop->id}/save", [])
             ->assertRedirect("/shops/{$shop->id}/save")
             ->assertSessionHasErrors(['wishlists' => 'Tick a folder, or name a new one.']);
     }
@@ -577,5 +580,192 @@ class WishlistTest extends TestCase
         $this->actingAs($me)->from('/account')->put('/account/password', [
             'current_password' => 'old-secret', 'password' => 'new-secret', 'password_confirmation' => 'new-secret',
         ])->assertSessionHasNoErrors();
+    }
+
+    // ---------- Fixes from the review ----------
+
+    public function test_folder_names_differ_by_emoji_and_accents_but_not_capitals(): void
+    {
+        $me = User::factory()->create();
+        $shop = Shop::factory()->create(['name' => 'Jalan Alor Satay']);
+        $this->folder($me, 'Must try 🍜');
+
+        $this->actingAs($me)->post('/wishlist', ['name' => 'Must try 🍰'])->assertSessionHasNoErrors();
+        $this->actingAs($me)->post('/wishlist', ['name' => 'Café'])->assertSessionHasNoErrors();
+        $this->actingAs($me)->post('/wishlist', ['name' => 'Cafe'])->assertSessionHasNoErrors();
+        $this->actingAs($me)->post('/wishlist', ['name' => 'MUST TRY 🍜'])
+            ->assertSessionHasErrors(['name' => 'You already have a folder called “MUST TRY 🍜”.']);
+
+        // The pop-up's Create makes "Must try 🍣" rather than saving into "Must try 🍜".
+        $this->actingAs($me)->putJson("/shops/{$shop->id}/save", ['new_folder' => 'Must try 🍣'])
+            ->assertJson(['message' => 'Saved Jalan Alor Satay to Must try 🍣.']);
+        $this->assertSame(['Cafe', 'Café', 'Must try 🍜', 'Must try 🍣', 'Must try 🍰'], $me->wishlists()->pluck('name')->sort()->values()->all());
+        // Looked up by name_key: on TiDB the name column itself treats all emoji as equal.
+        $this->assertSame('Must try 🍣', Wishlist::where('name_key', 'must try 🍣')->value('name'));
+    }
+
+    public function test_folder_tiles_preview_the_three_newest_shops(): void
+    {
+        $me = User::factory()->create();
+        $folder = $this->folder($me, 'Weekend makan');
+        foreach (['Village Park', 'Hokkien Mee', 'Jalan Alor Satay', 'Wong Ah Wah', 'Aki Pancake'] as $name) {
+            $folder->shops()->attach(Shop::factory()->create(['name' => $name]));
+            $this->travel(1)->minutes();
+        }
+        $this->folder($me, 'Just one', [Shop::factory()->create(['name' => 'Nasi Kandar Pelita'])]);
+
+        $this->actingAs($me)->get('/wishlist')
+            ->assertSee('Aki Pancake, Wong Ah Wah, Jalan Alor Satay…')
+            ->assertDontSee('Village Park')
+            ->assertSee('Nasi Kandar Pelita</small>', false); // one shop: no "…"
+    }
+
+    public function test_the_save_page_only_applies_what_was_changed_on_it(): void
+    {
+        $me = User::factory()->create();
+        $shop = Shop::factory()->create(['name' => 'Village Park']);
+        $lunch = $this->folder($me, 'Lunch');
+        // The page showed Dinner unticked; meanwhile another tab saved the shop there.
+        $dinner = $this->folder($me, 'Dinner', [$shop]);
+
+        $this->actingAs($me)->put("/shops/{$shop->id}/save", ['wishlists' => [$lunch->id]])
+            ->assertSessionHas('status', 'Saved Village Park to Lunch.');
+
+        $this->assertEqualsCanonicalizing([$lunch->id, $dinner->id], $shop->wishlists()->pluck('wishlists.id')->all());
+    }
+
+    public function test_pages_opened_before_the_change_still_save_correctly(): void
+    {
+        // Older pages send every folder shown ("folders") and the ticked ones.
+        $me = User::factory()->create();
+        $shop = Shop::factory()->create(['name' => 'Village Park']);
+        $a = $this->folder($me, 'A');
+        $b = $this->folder($me, 'B', [$shop]);
+
+        $this->actingAs($me)->putJson("/shops/{$shop->id}/save", ['folders' => [$a->id, $b->id], 'wishlists' => [$a->id]])
+            ->assertJson(['message' => 'Saved Village Park to A and removed it from B.']);
+        $this->assertSame([$a->id], $shop->wishlists()->pluck('wishlists.id')->all());
+    }
+
+    public function test_unticking_a_folder_that_no_longer_has_the_shop_is_fine(): void
+    {
+        $me = User::factory()->create();
+        $shop = Shop::factory()->create(['name' => 'Village Park']);
+        $folder = $this->folder($me, 'Brunch'); // removed elsewhere already
+
+        $this->actingAs($me)->putJson("/shops/{$shop->id}/save", ['had' => [$folder->id], 'wishlists' => []])
+            ->assertOk()
+            ->assertJson(['message' => 'Removed Village Park from Brunch.', 'saved' => false]);
+    }
+
+    public function test_odd_input_is_refused_without_an_error_page(): void
+    {
+        $me = User::factory()->create();
+        $shop = Shop::factory()->create();
+        $folder = $this->folder($me, 'Lunch');
+
+        $this->actingAs($me)->get("/shops/{$shop->id}/save?return[]=x")->assertOk();
+        $this->actingAs($me)->put("/shops/{$shop->id}/save", ['wishlists' => [$folder->id], 'return' => ['x']])->assertRedirect();
+        $this->actingAs($me)->put("/shops/{$shop->id}/save", ['wishlists' => [$folder->id], 'return' => "https://evil.example
+X: y"])->assertRedirect(route('shops.show', $shop));
+        $this->actingAs($me)->putJson("/shops/{$shop->id}/save", ['new_folder' => ['x']])->assertUnprocessable();
+        $this->actingAs($me)->putJson("/shops/{$shop->id}/save", ['wishlists' => ['x', [1], $folder->id]])->assertOk();
+        $this->actingAs($me)->putJson("/shops/{$shop->id}/save", ['wishlists' => range(1, 5000)])->assertUnprocessable();
+        $this->actingAs($me)->post('/wishlist', ['name' => ['x']])->assertSessionHasErrors(['name' => 'Give the folder a name.']);
+        $this->actingAs($me)->put("/wishlist/{$folder->id}/shops", ['shops' => range(1, 600)])
+            ->assertSessionHasErrors(['shops' => 'A folder can hold up to 500 shops. Untick some to make room.']);
+        $this->actingAs($me)->get('/wishlist/not-a-number')->assertNotFound();
+    }
+
+    public function test_a_folder_can_be_called_zero(): void
+    {
+        $me = User::factory()->create();
+        $shop = Shop::factory()->create(['name' => 'Village Park']);
+
+        $this->actingAs($me)->putJson("/shops/{$shop->id}/save", ['new_folder' => '0'])
+            ->assertOk()
+            ->assertJson(['message' => 'Saved Village Park to 0.']);
+    }
+
+    public function test_saving_the_same_shop_twice_at_once_is_harmless(): void
+    {
+        $folder = $this->folder(User::factory()->create(), 'Lunch');
+        $shop = Shop::factory()->create();
+
+        Wishlist::attach([$folder->id], [$shop->id]);
+        Wishlist::attach([$folder->id], [$shop->id]); // the second of two requests racing
+
+        $this->assertSame(1, $folder->shops()->count());
+    }
+
+    public function test_pages_brought_back_with_back_can_ask_what_is_saved(): void
+    {
+        $me = User::factory()->create();
+        $saved = Shop::factory()->create();
+        Shop::factory()->create();
+        $this->folder($me, 'Lunch', [$saved]);
+        $this->folder(User::factory()->create(), 'Not mine', [Shop::factory()->create()]);
+
+        $this->actingAs($me)->getJson('/wishlist/saved')->assertExactJson(['saved' => [$saved->id]]);
+        $this->actingAs($me)->get('/dashboard')->assertSee('data-saved-url="'.route('wishlists.saved').'"', false);
+    }
+
+    public function test_renaming_works_without_javascript(): void
+    {
+        $me = User::factory()->create();
+        $folder = $this->folder($me, 'Lunch', [Shop::factory()->create()]);
+
+        $this->actingAs($me)->get("/wishlist/{$folder->id}")
+            ->assertSee('href="'.route('wishlists.show', ['wishlist' => $folder, 'rename' => 1]).'"', false)
+            ->assertSee('data-rename-form hidden>', false)
+            ->assertSee('data-folder="'.$folder->id.'"', false);
+        $this->actingAs($me)->get("/wishlist/{$folder->id}?rename=1")->assertSee('data-rename-form>', false);
+
+        // Other people's view of the folder has no Rename and isn't changed by their saves.
+        $this->actingAs(User::factory()->create())->get("/wishlist/{$folder->id}?rename=1")
+            ->assertDontSee('data-rename-form', false)
+            ->assertDontSee('data-folder=', false);
+    }
+
+    public function test_the_app_files_are_linked_with_their_version(): void
+    {
+        $this->actingAs(User::factory()->create())->get('/dashboard')
+            ->assertSee(asset('js/save.js').'?v='.filemtime(public_path('js/save.js')), false)
+            ->assertSee(asset('css/app.css').'?v='.filemtime(public_path('css/app.css')), false);
+    }
+
+    public function test_a_folder_shows_a_map_of_its_shops(): void
+    {
+        $me = User::factory()->create();
+        $aki = Shop::factory()->for($me)->create(['name' => 'Aki Pancake', 'latitude' => 3.1189, 'longitude' => 101.6225]);
+        $wong = Shop::factory()->create(['name' => 'Wong Ah Wah', 'latitude' => 3.1454762, 'longitude' => 101.7086234]);
+        Shop::factory()->create(['name' => 'Not in the folder']);
+        $folder = $this->folder($me, 'Weekend makan', [$aki, $wong]);
+
+        $response = $this->actingAs($me)->get("/wishlist/{$folder->id}")
+            ->assertOk()
+            ->assertSee('class="map folder-map"', false)
+            ->assertSee('aria-label="Map of the shops in Weekend makan"', false)
+            ->assertSee('leaflet@1.9.4/dist/leaflet.js', false)
+            ->assertSee('MalaysiaMap.folder(document.querySelector(\'.folder-map\')', false);
+
+        $pins = collect($response->viewData('pins'))->keyBy('id');
+        $this->assertEqualsCanonicalizing([$aki->id, $wong->id], $pins->keys()->all());
+        $this->assertEquals(3.1189, $pins[$aki->id]['lat']);
+        $this->assertTrue($pins[$aki->id]['saved']);
+        $this->assertSame(route('shops.save', $aki), $pins[$aki->id]['saveUrl']);
+        $this->assertSame(route('shops.edit', $aki), $pins[$aki->id]['editUrl']); // my shop
+        $this->assertNull($pins[$wong->id]['editUrl']);
+
+        // Someone else sees the same pins, with their own saved state.
+        $pins = collect($this->actingAs(User::factory()->create())->get("/wishlist/{$folder->id}")->viewData('pins'))->keyBy('id');
+        $this->assertFalse($pins[$aki->id]['saved']);
+        $this->assertNull($pins[$aki->id]['editUrl']);
+
+        // No shops, no map.
+        $empty = $this->folder($me, 'Empty');
+        $this->actingAs($me)->get("/wishlist/{$empty->id}")
+            ->assertDontSee('folder-map', false)
+            ->assertDontSee('leaflet.js', false);
     }
 }

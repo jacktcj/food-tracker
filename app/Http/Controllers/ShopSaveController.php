@@ -4,20 +4,23 @@ namespace App\Http\Controllers;
 
 use App\Models\Shop;
 use App\Models\Wishlist;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 
 /**
- * Saving a shop into your wishlist folders. The Save pop-up (public/js/save.js)
- * talks to these as JSON; without JavaScript the Save button opens a page with
- * the same choices.
+ * Saving a shop into your own wishlist folders. The Save pop-up
+ * (public/js/save.js) talks to these as JSON; without JavaScript the Save
+ * button opens a page with the same choices.
  */
 class ShopSaveController extends Controller
 {
+    /** The most folder ids one request may carry (well above the folder limit). */
+    private const MAX_IDS = Wishlist::MAX_PER_USER * 2;
+
     /** Which of your folders the shop is in. */
     public function edit(Request $request, Shop $shop): JsonResponse|View
     {
@@ -29,70 +32,82 @@ class ShopSaveController extends Controller
     }
 
     /**
-     * Change which of your own folders the shop is in. "folders" lists the folders
-     * the form showed and "wishlists" the ones among them that should have the
-     * shop; folders the form didn't show are left alone, so the pop-up sends
-     * just the folder that was ticked or unticked, and two open tabs don't undo
-     * each other. "new_folder" creates a folder with the shop in it. Folders
-     * that aren't yours are ignored.
+     * Apply the changes made in the pop-up or on the Save page. "had" lists the
+     * folders that held the shop when the page showed them and "wishlists" the
+     * ones ticked now, so wishlists − had are added and had − wishlists removed.
+     * Nothing else changes, so two open tabs don't undo each other. "new_folder"
+     * saves it into a folder with that name (made if you don't have one).
+     * Folders that aren't yours are refused.
      */
     public function update(Request $request, Shop $shop): JsonResponse|RedirectResponse
     {
-        $request->merge(['new_folder' => Str::squish((string) $request->input('new_folder')) ?: null]);
+        WishlistController::squish($request, 'new_folder');
+        if ($request->input('new_folder') === '') {
+            $request->merge(['new_folder' => null]);
+        }
         $request->validate([
-            'folders' => ['nullable', 'array', 'max:'.Wishlist::MAX_PER_USER],
-            'folders.*' => ['integer'],
-            'wishlists' => ['nullable', 'array', 'max:'.Wishlist::MAX_PER_USER],
-            'wishlists.*' => ['integer'],
+            'had' => ['nullable', 'array', 'max:'.self::MAX_IDS],
+            'folders' => ['nullable', 'array', 'max:'.self::MAX_IDS],
+            'wishlists' => ['nullable', 'array', 'max:'.self::MAX_IDS],
             'new_folder' => ['nullable', 'string', 'max:50'],
-        ], ['new_folder.max' => 'Folder names can be up to 50 characters.'], ['new_folder' => 'folder name']);
+            'return' => ['nullable', 'string', 'max:2000'],
+        ], [
+            'new_folder.max' => 'Folder names can be up to 50 characters.',
+            'new_folder.string' => 'Give the folder a name.',
+        ], ['new_folder' => 'folder name']);
 
         $user = $request->user();
-        $ids = fn (string $key) => collect($request->input($key, []))->map(fn ($id) => (int) $id)->unique();
-        $mine = $user->wishlists()->pluck('id');
-        $shown = $mine->intersect($ids('folders'));
-        $wanted = $shown->intersect($ids('wishlists'));
-        $current = $shop->wishlists()->where('wishlists.user_id', $user->id)->pluck('wishlists.id');
+        $mine = $user->wishlists()->pluck('id')->map(fn ($id) => (int) $id);
+        $want = WishlistController::ids($request->input('wishlists'));
+        // "folders" (every folder shown, ticked or not) is how pages opened before
+        // this change still send it: an unticked one there meant "not in it".
+        $had = WishlistController::ids($request->input('had'))
+            ->merge(WishlistController::ids($request->input('folders'))->diff($want))->unique();
 
-        $remove = $shown->intersect($current)->diff($wanted)->values();
-        $add = $wanted->diff($current)->values();
+        $add = $want->diff($had)->values();
+        $remove = $had->diff($want)->values();
+
+        $notMine = $add->merge($remove)->diff($mine);
+        if ($notMine->isNotEmpty()) {
+            throw ValidationException::withMessages(['wishlists' => Wishlist::whereKey($notMine->values()->all())->exists()
+                ? 'You can only save to your own folders.'
+                : 'That folder no longer exists. It may have been deleted.']);
+        }
 
         if ($request->filled('new_folder')) {
             // A name you already use (in any capitals) means that folder.
             $name = $request->input('new_folder');
-            $folder = $user->wishlists()->whereRaw('LOWER(name) = ?', [mb_strtolower($name)])->first();
+            $folder = $user->wishlists()->named($name)->first();
             if (! $folder && $mine->count() >= Wishlist::MAX_PER_USER) {
                 throw ValidationException::withMessages(['new_folder' => 'You can have up to '.Wishlist::MAX_PER_USER.' folders. Delete one to make room.']);
             }
-            $folder ??= $user->wishlists()->firstOrCreate(['name' => $name]);
-            if (! $current->contains($folder->id)) {
-                $add = $add->push($folder->id)->unique()->values();
+            if (! $folder) {
+                try {
+                    $folder = $user->wishlists()->create(['name' => $name]);
+                } catch (UniqueConstraintViolationException) {
+                    $folder = $user->wishlists()->named($name)->firstOrFail(); // made at the same moment elsewhere
+                }
             }
-            $remove = $remove->reject(fn ($id) => (int) $id === $folder->id)->values();
+            $add = $add->push($folder->id)->unique()->values();
+            $remove = $remove->reject(fn ($id) => $id === $folder->id)->values();
         }
 
-        if ($add->isEmpty() && $remove->isEmpty()) {
-            $notMine = $ids('folders')->diff($mine);
-            if ($notMine->isNotEmpty()) {
-                throw ValidationException::withMessages(['wishlists' => Wishlist::whereKey($notMine->values()->all())->exists()
-                    ? 'You can only save to your own folders.'
-                    : 'That folder no longer exists. It may have been deleted.']);
-            }
-            if ($current->isEmpty()) {
-                throw ValidationException::withMessages(['wishlists' => 'Tick a folder, or name a new one.']);
-            }
+        $current = $shop->wishlists()->where('wishlists.user_id', $user->id)->pluck('wishlists.id')->map(fn ($id) => (int) $id);
+        if ($add->isEmpty() && $remove->isEmpty() && $current->isEmpty()) {
+            throw ValidationException::withMessages(['wishlists' => 'Tick a folder, or name a new one.']);
         }
 
         // A full folder can't take more.
-        $full = Wishlist::whereKey($add)->withCount('shops')->get()->firstWhere('shops_count', '>=', Wishlist::MAX_SHOPS);
+        $adding = $add->diff($current)->values();
+        $full = Wishlist::whereKey($adding->all())->withCount('shops')->get()->firstWhere('shops_count', '>=', Wishlist::MAX_SHOPS);
         if ($full) {
             throw ValidationException::withMessages(['wishlists' => '“'.$full->name.'” is full ('.Wishlist::MAX_SHOPS.' shops). Remove some to make room.']);
         }
 
         $shop->wishlists()->detach($remove->all());
-        $shop->wishlists()->syncWithoutDetaching($add->all());
+        Wishlist::attach($adding->all(), [$shop->id]);
 
-        $names = fn ($ids) => Wishlist::whereKey($ids)->orderBy('name')->pluck('name')->join(', ', ' and ');
+        $names = fn ($ids) => Wishlist::whereKey($ids->all())->orderBy('name')->pluck('name')->join(', ', ' and ');
         $message = match (true) {
             $add->isNotEmpty() && $remove->isNotEmpty() => "Saved {$shop->name} to {$names($add)} and removed it from {$names($remove)}.",
             $add->isNotEmpty() => "Saved {$shop->name} to {$names($add)}.",
@@ -110,7 +125,7 @@ class ShopSaveController extends Controller
             ]);
         }
 
-        return redirect($this->returnTo($request, $shop))->with('status', $message);
+        return redirect(self::returnTo($request, $shop))->with('status', $message);
     }
 
     /**
@@ -132,10 +147,12 @@ class ShopSaveController extends Controller
     }
 
     /** Back to the page the Save page was opened from (only this site's own pages). */
-    private function returnTo(Request $request, Shop $shop): string
+    private static function returnTo(Request $request, Shop $shop): string
     {
-        $back = (string) $request->input('return');
+        $back = $request->input('return');
 
-        return str_starts_with($back, url('/').'/') ? $back : route('shops.show', $shop);
+        return is_string($back) && str_starts_with($back, url('/').'/') && ! preg_match('/[\x00-\x1F\x7F\\\\]/', $back)
+            ? $back
+            : route('shops.show', $shop);
     }
 }

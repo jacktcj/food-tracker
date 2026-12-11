@@ -99,7 +99,7 @@
             </div>
 
             <div class="map" data-bounds="{{ json_encode(App\Models\Shop::BOUNDS) }}"
-                 data-outline="{{ asset('data/malaysia.geojson') }}"></div>
+                 data-outline="{{ App\Support\Asset::url('data/malaysia.geojson') }}"></div>
             <p class="coords" data-coords>Type the location, or <span class="mouse-only">click</span><span class="touch-only">tap</span> the map to drop a pin.</p>
             <ul class="search-results" data-results></ul>
             @if ($pinError = $errors->first('latitude') ?: $errors->first('longitude'))
@@ -119,7 +119,7 @@
 
 @push('scripts')
     @if (! empty($googleLink))
-        <script src="{{ asset('js/link-import.js') }}"></script>
+        <script src="{{ App\Support\Asset::url('js/link-import.js') }}"></script>
     @endif
     <script>
         if (window.MalaysiaMap) {

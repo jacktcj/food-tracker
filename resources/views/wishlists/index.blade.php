@@ -41,7 +41,7 @@
     @else
         <div class="folder-grid">
             @foreach ($folders as $folder)
-                @include('wishlists.tile', ['folder' => $folder])
+                @include('wishlists.tile', ['folder' => $folder, 'previews' => $previews])
             @endforeach
         </div>
     @endif

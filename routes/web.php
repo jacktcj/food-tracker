@@ -50,7 +50,9 @@ Route::middleware(['auth', 'auth.session'])->group(function () {
 
         return redirect()->route('wishlists.index')->with('error', $message);
     };
+    Route::pattern('wishlist', '[0-9]+');
     Route::get('/wishlist', [WishlistController::class, 'index'])->name('wishlists.index');
+    Route::get('/wishlist/saved', [WishlistController::class, 'saved'])->name('wishlists.saved');
     Route::get('/wishlist/{wishlist}', [WishlistController::class, 'show'])->name('wishlists.show')->missing($gone);
     Route::get('/wishlist/{wishlist}/add', [WishlistController::class, 'pick'])->name('wishlists.add')->missing($gone);
     Route::get('/shops/{shop}/save', [ShopSaveController::class, 'edit'])->name('shops.save')->missing($gone);

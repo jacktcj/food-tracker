@@ -23,8 +23,8 @@
         </div>
 
         <div id="food-map" class="map map-page" data-bounds="{{ json_encode(App\Models\Shop::BOUNDS) }}"
-             data-outline="{{ asset('data/malaysia.geojson') }}"
-             data-states="{{ asset('data/malaysia-states.geojson') }}"></div>
+             data-outline="{{ App\Support\Asset::url('data/malaysia.geojson') }}"
+             data-states="{{ App\Support\Asset::url('data/malaysia-states.geojson') }}"></div>
     </div>
 @endsection
 

@@ -535,7 +535,26 @@ input:focus, textarea:focus, select:focus { outline: 2px solid var(--primary); o
 .save-message { margin: 0; min-height: 1.2em; font-size: .85rem; color: #047857; }
 .save-message.warn { color: #b45309; }
 
+/* A save that failed after the pop-up was closed */
+.toast {
+    position: fixed; left: 50%; bottom: calc(96px + env(safe-area-inset-bottom)); z-index: 1200; transform: translateX(-50%);
+    width: max-content; max-width: calc(100% - 32px); padding: 12px 16px; border-radius: 12px;
+    background: #111827; color: #fff; font-size: .9rem; box-shadow: 0 10px 30px rgba(0, 0, 0, .25);
+}
+@media (min-width: 701px) { .toast { bottom: 24px; } }
+
+/* Long names without spaces wrap instead of widening the page. */
+.page-head h1, .back-link, .panel-title, .flash { overflow-wrap: anywhere; }
+
+/* A card whose shop was just taken out of this folder in the Save pop-up */
+.shop-card.left-folder { opacity: .5; }
+.shop-card.left-folder .remove-from-folder { display: none; }
+
 /* Wishlist pages */
+.folder-map { height: 360px; margin-bottom: 20px; }
+.popup-group .popup + .popup { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); }
+.popup-count { margin: 0 0 8px; font-weight: 700; }
+@media (max-width: 700px) { .folder-map { height: min(300px, 45vh); margin-bottom: 16px; } }
 .wishlist-head { flex-direction: row; flex-wrap: nowrap; align-items: flex-start; } /* the icon stays beside the title on phones */
 .new-folder-btn { flex: none; width: 44px; height: 44px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
 .new-folder-btn svg { color: var(--primary); }

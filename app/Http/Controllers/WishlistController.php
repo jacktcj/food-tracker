@@ -4,9 +4,12 @@ namespace App\Http\Controllers;
 
 use App\Models\Shop;
 use App\Models\Wishlist;
+use App\Support\ShopPins;
 use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -21,33 +24,36 @@ class WishlistController extends Controller
     /** Everyone's folders, newest first: the same list for every user. */
     public function index(): View
     {
+        $folders = Wishlist::with('user:id,name')->withCount('shops')->orderByDesc('id')->get();
+
         return view('wishlists.index', [
-            'folders' => Wishlist::with(['user:id,name', 'shops' => fn ($query) => $query->select('shops.id', 'shops.name')->limit(3)])
-                ->withCount('shops')
-                ->orderByDesc('id')
-                ->get(),
+            'folders' => $folders,
+            'previews' => Wishlist::newestShopNames($folders->modelKeys()),
         ]);
     }
 
-    /** One folder and its shops. */
+    /** One folder: a map of its shops, then the shops. */
     public function show(Request $request, Wishlist $wishlist): View
     {
         Gate::authorize('view', $wishlist);
 
+        $shops = $wishlist->shops()->with('user')->get();
+
         return view('wishlists.show', [
             'wishlist' => $wishlist->load('user'),
             'mine' => $request->user()->can('update', $wishlist),
-            'shops' => $wishlist->shops()->with('user')->get(),
+            'shops' => $shops,
+            'pins' => ShopPins::for($shops, $request),
             'savedShopIds' => self::savedShopIds($request),
         ]);
     }
 
-    /** Create a folder. */
+    /** Create a folder, then pick its shops. */
     public function store(Request $request): RedirectResponse
     {
-        $request->merge(['name' => Str::squish((string) $request->input('name'))]);
+        self::squish($request, 'name');
         $request->validate([
-            'name' => ['required', 'string', 'max:50', self::uniqueName($request)],
+            'name' => ['bail', 'required', 'string', 'max:50', self::uniqueName($request)],
         ], self::messages(), ['name' => 'folder name']);
 
         if ($request->user()->wishlists()->count() >= Wishlist::MAX_PER_USER) {
@@ -58,7 +64,7 @@ class WishlistController extends Controller
             $folder = $request->user()->wishlists()->create(['name' => $request->input('name')]);
         } catch (UniqueConstraintViolationException) {
             // The same folder created twice at once (a double tap): use the one that exists.
-            $folder = $request->user()->wishlists()->where('name', $request->input('name'))->firstOrFail();
+            $folder = $request->user()->wishlists()->named($request->input('name'))->firstOrFail();
         }
 
         return redirect()->route('wishlists.add', $folder)
@@ -78,34 +84,34 @@ class WishlistController extends Controller
     }
 
     /**
-     * Save the picker: ticked shops are in the folder, and unticked ones the
-     * page listed are not. ("listed" holds the ids the page showed, so a shop
-     * saved here from another tab meanwhile isn't removed.)
+     * Save the picker. Only what was changed on the page is applied: "had" holds
+     * the shops that were ticked when the page opened, so ticked − had are added
+     * and had − ticked are removed. Shops saved or removed elsewhere meanwhile
+     * (another tab, the Save pop-up) are left as they are.
      */
     public function updateShops(Request $request, Wishlist $wishlist): RedirectResponse
     {
         Gate::authorize('update', $wishlist);
 
         $request->validate([
-            'listed' => ['nullable', 'string'],
-            'shops' => ['nullable', 'array'],
-            'shops.*' => ['integer'],
-        ]);
+            'had' => ['nullable', 'string', 'max:'.(Wishlist::MAX_SHOPS * 12)],
+            'shops' => ['nullable', 'array', 'max:'.Wishlist::MAX_SHOPS],
+        ], ['shops.max' => 'A folder can hold up to '.Wishlist::MAX_SHOPS.' shops. Untick some to make room.']);
 
-        $listed = Str::of((string) $request->input('listed'))->explode(',')
-            ->filter(fn ($id) => ctype_digit($id))->map(fn ($id) => (int) $id)->unique();
-        $ticked = collect($request->input('shops', []))->map(fn ($id) => (int) $id)->intersect($listed);
-        $current = $wishlist->shops()->pluck('shops.id');
+        $had = self::ids(explode(',', (string) $request->input('had')));
+        $ticked = self::ids($request->input('shops', []));
+        $current = $wishlist->shops()->pluck('shops.id')->map(fn ($id) => (int) $id);
 
-        $add = Shop::whereKey($ticked->diff($current)->values()->all())->pluck('id'); // not deleted since
-        $remove = $listed->intersect($current)->diff($ticked)->values();
+        $add = Shop::whereKey($ticked->diff($had)->values()->all())->pluck('id')->map(fn ($id) => (int) $id); // not deleted meanwhile
+        $remove = $had->diff($ticked)->values();
+        $adding = $add->diff($current)->values();
 
-        if ($current->count() - $remove->count() + $add->count() > Wishlist::MAX_SHOPS) {
+        if ($current->count() - $remove->intersect($current)->count() + $adding->count() > Wishlist::MAX_SHOPS) {
             throw ValidationException::withMessages(['shops' => 'A folder can hold up to '.Wishlist::MAX_SHOPS.' shops. Untick some to make room.']);
         }
 
         $wishlist->shops()->detach($remove->all());
-        $wishlist->shops()->syncWithoutDetaching($add->all());
+        Wishlist::attach([$wishlist->id], $adding->all());
 
         $shops = fn (int $count) => $count.' '.Str::plural('shop', $count);
         $message = match (true) {
@@ -123,9 +129,9 @@ class WishlistController extends Controller
     {
         Gate::authorize('update', $wishlist);
 
-        $request->merge(['name' => Str::squish((string) $request->input('name'))]);
+        self::squish($request, 'name');
         $request->validate([
-            'name' => ['required', 'string', 'max:50', self::uniqueName($request, $wishlist)],
+            'name' => ['bail', 'required', 'string', 'max:50', self::uniqueName($request, $wishlist)],
         ], self::messages(), ['name' => 'folder name']);
 
         $wishlist->update(['name' => $request->input('name')]);
@@ -153,6 +159,12 @@ class WishlistController extends Controller
         return back()->with('status', "Removed {$shop->name} from {$wishlist->name}.");
     }
 
+    /** The shops you've saved, for pages brought back with the Back button (public/js/save.js). */
+    public function saved(Request $request): JsonResponse
+    {
+        return response()->json(['saved' => array_keys(self::savedShopIds($request))]);
+    }
+
     /**
      * The ids of shops the signed-in person has saved in any of their folders
      * (shown as a filled bookmark).
@@ -167,12 +179,15 @@ class WishlistController extends Controller
             ->all();
     }
 
-    /** A folder name must be unique among your folders, ignoring case. */
+    /** A folder name must be unique among your folders, ignoring capitals. */
     public static function uniqueName(Request $request, ?Wishlist $ignore = null): \Closure
     {
         return function (string $attribute, mixed $value, \Closure $fail) use ($request, $ignore) {
+            if (! is_string($value)) {
+                return; // the "string" rule reports it
+            }
             $taken = Wishlist::where('user_id', $request->user()->id)
-                ->whereRaw('LOWER(name) = ?', [mb_strtolower((string) $value)])
+                ->named($value)
                 ->when($ignore, fn ($query) => $query->whereKeyNot($ignore->id))
                 ->exists();
             if ($taken) {
@@ -186,7 +201,31 @@ class WishlistController extends Controller
     {
         return [
             'name.required' => 'Give the folder a name.',
+            'name.string' => 'Give the folder a name.',
             'name.max' => 'Folder names can be up to 50 characters.',
         ];
+    }
+
+    /** Tidy spaces in a text field (only if it is text: anything else fails validation). */
+    public static function squish(Request $request, string $key): void
+    {
+        if (is_string($value = $request->input($key))) {
+            $request->merge([$key => Str::squish($value)]);
+        }
+    }
+
+    /**
+     * Whole-number ids from a list, ignoring anything else.
+     *
+     * @param  mixed  $values
+     * @return Collection<int, int>
+     */
+    public static function ids(mixed $values): Collection
+    {
+        return collect(is_array($values) ? $values : [])
+            ->filter(fn ($id) => is_int($id) || (is_string($id) && ctype_digit($id) && strlen($id) < 19))
+            ->map(fn ($id) => (int) $id)
+            ->unique()
+            ->values();
     }
 }

@@ -14,7 +14,7 @@ class MalaysiaOutlineTest extends TestCase
     public function test_both_maps_fade_everything_outside_malaysia(): void
     {
         $user = User::factory()->create();
-        $outline = 'data-outline="'.asset('data/malaysia.geojson').'"';
+        $outline = 'data-outline="'.\App\Support\Asset::url('data/malaysia.geojson').'"';
 
         $this->actingAs($user)->get('/map')->assertSee($outline, false);
         $this->actingAs($user)->get('/shops/create')->assertSee($outline, false);
@@ -45,7 +45,7 @@ class MalaysiaOutlineTest extends TestCase
     public function test_the_map_page_opens_on_the_states(): void
     {
         $this->actingAs(User::factory()->create())->get('/map')
-            ->assertSee('data-states="'.asset('data/malaysia-states.geojson').'"', false);
+            ->assertSee('data-states="'.\App\Support\Asset::url('data/malaysia-states.geojson').'"', false);
     }
 
     public function test_the_state_borders_have_every_state_with_its_pin_inside(): void

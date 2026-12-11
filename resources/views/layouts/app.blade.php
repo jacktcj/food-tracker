@@ -5,9 +5,9 @@
     @include('partials.head-meta')
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <title>@yield('title') · {{ config('app.name') }}</title>
-    <link rel="stylesheet" href="{{ asset('css/app.css') }}">
-    <script src="{{ asset('js/forms.js') }}" defer></script>
-    <script src="{{ asset('js/cards.js') }}" defer></script>
+    <link rel="stylesheet" href="{{ App\Support\Asset::url('css/app.css') }}">
+    <script src="{{ App\Support\Asset::url('js/forms.js') }}" defer></script>
+    <script src="{{ App\Support\Asset::url('js/cards.js') }}" defer></script>
     @stack('head')
 </head>
 <body class="has-tabbar @yield('body_class')">
@@ -83,15 +83,15 @@
             <button type="button" class="btn btn-light btn-block" data-sheet-close>Cancel</button>
         </div>
     </dialog>
-    <script src="{{ asset('js/directions.js') }}" defer></script>
+    <script src="{{ App\Support\Asset::url('js/directions.js') }}" defer></script>
 
     {{-- "Save to wishlist" pop-up: tick folders, or make a new one (public/js/save.js). --}}
-    <dialog class="sheet save-sheet" id="save-sheet" aria-labelledby="save-title">
+    <dialog class="sheet save-sheet" id="save-sheet" aria-labelledby="save-title" data-saved-url="{{ route('wishlists.saved') }}">
         <div class="sheet-inner">
             <p class="sheet-label">Save to wishlist</p>
             {{-- Focus starts on the title, not the New folder box, so phones don't pop up the keyboard. --}}
             <h2 id="save-title" data-save-name tabindex="-1" autofocus></h2>
-            <div class="save-folders" data-save-folders aria-live="polite"></div>
+            <div class="save-folders" data-save-folders></div>
             <form class="save-new" data-save-new>
                 <label for="save-new-name" class="sr-only">New folder name</label>
                 <input id="save-new-name" type="text" maxlength="50" placeholder="New folder, e.g. Weekend makan" autocomplete="off">
@@ -101,7 +101,7 @@
             <button type="button" class="btn btn-block" data-save-close>Done</button>
         </div>
     </dialog>
-    <script src="{{ asset('js/save.js') }}" defer></script>
+    <script src="{{ App\Support\Asset::url('js/save.js') }}" defer></script>
 
     @stack('scripts')
 </body>
